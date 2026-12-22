@@ -65,7 +65,6 @@ case "$*" in
     printf 'image:%s\n' "${REVIEW_PR:-}" >> "$ORDER_LOG"
     printf 'Organization\n'; exit 0
     ;;
-  "api repos/BuildHound/BuildHound/actions/workflows/review-images.yml --jq .id") printf '99\n'; exit 0 ;;
   *"packages/container/buildhound-server/versions"*|*"packages/container/buildhound-site/versions"*)
     if [ "${FAIL_IMAGE_PR:-}" = "${REVIEW_PR:-}" ]; then exit 1; fi
     printf '[[]]\n'; exit 0

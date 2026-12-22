@@ -35,7 +35,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The cells are continue-on-error, so a server that rejects every upload used to cost the whole
+  # matrix (~84 runner-minutes) and still report success. Check it once, and let this job be red.
+  # No URL configured is not a failure: the cells then measure without publishing, as before.
+  server-health:
+    name: Ingest server is healthy
+    if: github.repository == 'BuildHound/BuildHound'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    env:
+      BUILDHOUND_SAMPLE_SERVER_URL: ${{ secrets.BUILDHOUND_PROD_INGEST_TOKEN != '' && vars.BUILDHOUND_PROD_SERVER_URL || '' }}
+    steps:
+      - run: |
+          if [ -z "$BUILDHOUND_SAMPLE_SERVER_URL" ]; then exit 0; fi
+          curl -fsS --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 -o /dev/null \
+            "${BUILDHOUND_SAMPLE_SERVER_URL%/}/health" || {
+            echo "::error title=BuildHound benchmark::the ingest server failed its health check, so the benchmark matrix was skipped"
+            exit 1
+          }
+
   benchmark:
+    needs: server-health
     name: "${{ matrix.pilot }} · ${{ matrix.scenario }} · ${{ matrix.isolation }}"
     # Forks inherit scheduled workflows; without this a fork would run a 20-job Android matrix
     # nightly (and, with no secrets, upload nothing anyway).
@@ -110,7 +130,7 @@ jobs:
           packages: ${{ matrix.pilot == 'nowinandroid' && 'platforms;android-36' || 'platforms;android-34' }}
 
       # Version + SHA-256 pinned, from Maven Central (gradle-profiler's distribution channel) —
-      # identical posture to ci.yml's overhead-budget job. The checksum turns a swapped asset into
+      # identical posture to overhead-budget.yml. The checksum turns a swapped asset into
       # a loud failure instead of a silent binary substitution.
       - name: Install gradle-profiler
         env:

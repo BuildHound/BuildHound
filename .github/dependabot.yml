@@ -1,19 +1,29 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
 # https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
-
+#
+# Weekly and grouped: every PR here runs the full CI matrix (about 90 runner-minutes), so one PR per
+# ecosystem replaces one per dependency. Security updates are not affected by the schedule.
 version: 2
 updates:
-  - package-ecosystem: "github-actions" # See documentation for possible values
-    directory: "/" # Location of package manifests
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/setup-build"
     schedule:
-      interval: "daily"
-  - package-ecosystem: "gradle" # See documentation for possible values
-    directory: "/" # Location of package manifests
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: "gradle"
+    directory: "/"
     schedule:
-      interval: "daily"
-  - package-ecosystem: "docker-compose" # See documentation for possible values
-    directory: "/" # Location of package manifests
+      interval: "weekly"
+    groups:
+      # Majors stay separate PRs, so a breaking one cannot hold up the rest.
+      gradle:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "docker-compose"
+    directories:
+      - "/deploy"
+      - "/site"
     schedule:
-      interval: "daily"
+      interval: "weekly"

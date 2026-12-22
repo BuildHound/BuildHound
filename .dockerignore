@@ -1,7 +1,13 @@
 .git
-.gradle
-.kotlin
+**/.gradle
+**/.kotlin
 **/build
+# Not used by any image, and gigabytes on a machine that has built the samples.
+samples
+.claude
+.codex
+.codebase-memory
+.idea
 docs
 # The server bundles the OpenAPI spec as a resource (served at /openapi.yaml), so this one file must
 # reach the build context even though the rest of docs/ is excluded.
