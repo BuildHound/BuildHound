@@ -50,23 +50,23 @@ Modules: `buildhound-gradle-plugin`, `buildhound-commons` (additive schema), `bu
 (test collection + `tests` block), **044** (durable `TestLocationSidecar`).
 
 - **Capture (config time, CC-safe).** `BuildHoundSettingsPlugin.testLocationOf`
-  ([BuildHoundSettingsPlugin.kt:324](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt))
+  ([BuildHoundSettingsPlugin.kt:324](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt))
   already reads `test.reports.junitXml.outputLocation` inside the `whenReady` callback
-  ([:121](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt),
+  ([:121](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt),
   non-IP branch). It gains one sibling read on the same `DirectoryReport`:
   `test.reports.junitXml.required.getOrElse(true)` (public `Report.getRequired(): Property<Boolean>`,
   no internal API). **This must be `whenReady`, never `apply()`** — `required` is only finalized
   after `afterEvaluate`; at apply time the `Test` task's convention hasn't resolved (the F3-equivalent
   of the "read after settings evaluation" narrowing).
 - **Channel.** `TestResultLocations`
-  ([TestResultLocations.kt](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestResultLocations.kt))
+  ([TestResultLocations.kt](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestResultLocations.kt))
   gains `val junitXmlRequired: Boolean = true`. It already rides both the service-param map and the
   durable sidecar; `TestLocationSidecar.encodeLine`/`parseLine`
-  ([TestLocationSidecar.kt:55-72](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestLocationSidecar.kt))
+  ([TestLocationSidecar.kt:55-72](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestLocationSidecar.kt))
   add the boolean (default `true` when a line omits it, so an older sidecar degrades safely). CC-hit
   replay and composite-build durability come for free — same mechanism plan 024 relies on.
 - **Flag-authoritative collection (finalizer).** `TestResultCollector.collect`
-  ([TestResultCollector.kt:26](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestResultCollector.kt))
+  ([TestResultCollector.kt:26](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestResultCollector.kt))
   return widens to `TestCollectionResult(results: List<TestTaskResult>, xmlDisabledTasks: List<String>)`.
   For each location whose task outcome ∈ `{EXECUTED, FAILED}`: if `junitXmlRequired == false`,
   **short-circuit — record the task path in `xmlDisabledTasks` and skip parsing entirely** (do not
@@ -74,22 +74,22 @@ Modules: `buildhound-gradle-plugin`, `buildhound-commons` (additive schema), `bu
   are mutually exclusive per task. The outer `runCatching` → `getOrElse` degrade path returns
   `TestCollectionResult(emptyList(), emptyList())` (never-fail).
 - **Assembly.** `TelemetryFinalizerAction`
-  ([:223-236](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt))
+  ([:223-236](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt))
   builds `TestTelemetryInfo(result.xmlDisabledTasks).takeIf { it.xmlDisabledTasks.isNotEmpty() }`
   and passes it to `PayloadAssembler.assemble` as a new `testTelemetry` param
-  ([PayloadAssembler.kt:72](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)),
+  ([PayloadAssembler.kt:72](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)),
   set onto the payload. Only reachable inside the `testsCollect` guard, so `collect = false` never
   produces a note.
 - **Schema (commons, additive).** `BuildPayload` gains
   `val testTelemetry: TestTelemetryInfo? = null`
-  ([BuildPayload.kt:38](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)
+  ([BuildPayload.kt:38](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)
   neighbourhood) with `data class TestTelemetryInfo(val xmlDisabledTasks: List<String> = emptyList())`.
   Task paths are declared data (spec §4, same class as `TaskExecution.path`) — **no scrubber change**;
   the absolute `junitXmlDir` never reaches the payload.
 - **Presentation.** Report `report-template.html`
-  ([:180-211](../../buildhound-report/src/main/resources/dev/buildhound/report/report-template.html))
+  ([:180-211](../../../buildhound-report/src/main/resources/dev/buildhound/report/report-template.html))
   and dashboard `testsPanel`/`testsView`/build-detail
-  ([dashboard.js:344-441,586](../../buildhound-server/src/main/resources/web/dashboard.js)): when
+  ([dashboard.js:344-441,586](../../../buildhound-server/src/main/resources/web/dashboard.js)): when
   `d.testTelemetry.xmlDisabledTasks` is non-empty, render a degraded line naming the task paths — so
   an empty (or partial) `tests` block reads as "collection turned off," not "no tests." All strings
   via `textContent` (plan 012 discipline); task paths are the only interpolated data.

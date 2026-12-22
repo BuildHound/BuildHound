@@ -45,24 +45,24 @@ dimension.
 ## 3. Design
 
 **Current behavior (verified).** `CiEnvironment.builtIns` holds only Azure + GHA
-([CiEnvironmentProviders.kt:111](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt));
+([CiEnvironmentProviders.kt:111](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt));
 `detect()` is built-ins → SPI extras → generic, first-match-wins
-([:118](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt)).
+([:118](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt)).
 `EnvironmentInfo` has no IDE/agent fields
-([BuildPayload.kt:53](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt));
+([BuildPayload.kt:53](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt));
 `EnvironmentValueSource` probes only os/arch/cores/ram/identity/gradle/jdk from
 `System.getenv()`/`getProperty()` at execution time
-([EnvironmentValueSource.kt:54](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt)).
+([EnvironmentValueSource.kt:54](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt)).
 `VcsValueSource` collects branch/sha/dirty, discarding `git status` paths
-([VcsValueSource.kt:43](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/VcsValueSource.kt));
+([VcsValueSource.kt:43](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/VcsValueSource.kt));
 `VcsInfo` has no remote URL. The GHA `buildUrl` uses `GITHUB_RUN_ID` only, so re-run attempts
-collide ([CiEnvironmentProviders.kt:73](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt)).
+collide ([CiEnvironmentProviders.kt:73](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt)).
 `BuildHoundExtension` has no `upload {}` and no override plumbing
-([BuildHoundExtension.kt:13](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundExtension.kt));
+([BuildHoundExtension.kt:13](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundExtension.kt));
 `apply()` already reads one `gradleProperty` seam
-([BuildHoundSettingsPlugin.kt:66](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
+([BuildHoundSettingsPlugin.kt:66](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
 The server stores the full payload as jsonb and extracts only hot columns
-([V1__core.sql:32](../../buildhound-server/src/main/resources/db/migration/V1__core.sql)),
+([V1__core.sql:32](../../../buildhound-server/src/main/resources/db/migration/V1__core.sql)),
 so every additive field rides along **with no server change**.
 
 **CI matrix.** Each provider is ~20-30 lines: marker check → null when absent, else a
@@ -90,7 +90,7 @@ at implementation and cited in KDoc. GHA gains `runAttempt` = `GITHUB_RUN_ATTEMP
 
 **Links + remote URL.** Add a bounded `git config --get remote.origin.url` probe to
 `VcsValueSource` (reusing the `GitProbe` timeout,
-[VcsValueSource.kt:54](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/VcsValueSource.kt)).
+[VcsValueSource.kt:54](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/VcsValueSource.kt)).
 New pure `VcsParsing.redactRemoteUrl` redacts userInfo **for all schemes** (§4.5 — fixing CCUD's
 http-only leak of `ssh://user:pass@…`) and **fails closed** (drops the value) when unparseable.
 New commons `SourceLinks.compose(remoteUrl, sha, prNumber)` builds commit/PR URLs for
@@ -100,7 +100,7 @@ and top-level `links: LinksInfo?` (`commitUrl`, `pullRequestUrl`).
 **`uploadInBackground`.** New `UploadSpec.uploadInBackground` (default false = today's synchronous
 behavior). When true **and** mode is local, `TelemetryFinalizerAction` spools the payload directly
 instead of attempting the inline upload (next build's `drainSpool` sends it,
-[TelemetryFinalizerAction.kt:145](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt)).
+[TelemetryFinalizerAction.kt:145](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt)).
 CI/benchmark are unaffected (short-lived agents must upload inline). **No new thread** — the
 never-built background thread stays un-built.
 
@@ -127,22 +127,22 @@ fail-safe (unparseable → ignored, info log).
    confirmed-vs-best-effort split and the ambient rule.
 5. **plugin env collector:** extend `CollectedEnvironment` + `EnvironmentValueSource.obtain()` to
    call `EnvironmentDetection` (guarded like every probe,
-   [EnvironmentValueSource.kt:109](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt)),
+   [EnvironmentValueSource.kt:109](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt)),
    skipping IDE detection under a CI marker.
 6. **plugin VCS collector:** add the `remote.origin.url` probe and thread the redacted URL into
    `CollectedVcs`.
 7. **plugin assembler:** map the new env/vcs fields, compose `LinksInfo`, carry `runAttempt` into
-   `ci.attributes` ([PayloadAssembler.kt:92](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt));
+   `ci.attributes` ([PayloadAssembler.kt:92](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt));
    every composed URL passes `isHttpUrl`.
 8. **plugin DSL:** add `UploadSpec` + `upload {}`, wire into Flow params
-   ([BuildHoundSettingsPlugin.kt:78](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt))
+   ([BuildHoundSettingsPlugin.kt:78](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt))
    and honor it in the finalizer (spool-directly in local mode when set).
 9. **plugin overrides:** add `ConfigOverrides`, apply as the `orElse` layer over each convention;
    exclude `server.token`.
 10. **golden file:** add `golden/build-payload-v1-ci-env.json` (populated IDE/agent/remoteUrl/links,
     a GitLab provider, a GHA-style `runAttempt`) + a `GoldenPayloadTest` case;
     `build-payload-v1.json` is **not touched**
-    ([GoldenPayloadTest.kt:13](../../buildhound-commons/src/jvmTest/kotlin/dev/buildhound/commons/payload/GoldenPayloadTest.kt)).
+    ([GoldenPayloadTest.kt:13](../../../buildhound-commons/src/jvmTest/kotlin/dev/buildhound/commons/payload/GoldenPayloadTest.kt)).
 11. **docs, same PR:** spec §3.3 provider list expanded; §4 documents the new fields; §3.4
     documents `upload { uploadInBackground }` and the override table with the `server.token`
     exclusion. `docs/architecture.md` §6 gains a bullet (overrides never carry the token;
@@ -168,7 +168,7 @@ fail-safe (unparseable → ignored, info log).
   sha present; `runAttempt` reaches `ci.attributes`; override precedence (DSL > override >
   convention); `server.token` override refused.
 - **TestKit functionalTest** (existing `ciNeutralEnv()`/`withEnvironment` seam,
-  [BuildHoundSettingsPluginFunctionalTest.kt:234](../../buildhound-gradle-plugin/src/functionalTest/kotlin/dev/buildhound/gradle/BuildHoundSettingsPluginFunctionalTest.kt)):
+  [BuildHoundSettingsPluginFunctionalTest.kt:234](../../../buildhound-gradle-plugin/src/functionalTest/kotlin/dev/buildhound/gradle/BuildHoundSettingsPluginFunctionalTest.kt)):
   GitLab env → `ci.provider=="gitlab"`, `mode=ci`; `CLAUDECODE` env → `environment.aiAgent`;
   `-Dbuildhound.mode=disabled` while DSL says auto → nothing written (override end-to-end);
   `uploadInBackground=true` local → spool file present, no inline attempt. CC store/reuse stays

@@ -60,7 +60,7 @@ counts, `excludedTasks`) remain undelivered elsewhere, as scoped.
 golden), `buildhound-server` (baseline filter). Payload `schemaVersion` stays **1**.
 
 - **Commons (additive).** New `InvocationInfo` (all fields nullable / empty-defaulted) hung off
-  `EnvironmentInfo.invocation` ([BuildPayload.kt:263](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)):
+  `EnvironmentInfo.invocation` ([BuildPayload.kt:263](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)):
   the StartParameter scalars, `fileEncoding`, `locale`, plus
   `properties: List<GradlePropertyPosture>` where `GradlePropertyPosture(key, value, origin)` and
   `origin: PropertyOrigin ∈ {PROJECT, GRADLE_USER_HOME, OVERRIDE, UNKNOWN}`. New golden
@@ -70,13 +70,13 @@ golden), `buildhound-server` (baseline filter). Payload `schemaVersion` stays **
   `CollectedEnvironment` shape), wired as one more finalizer→`PayloadAssembler.assemble` param
   and mapped into `EnvironmentInfo.invocation` — the established multi-source pattern
   (`daemonReused`/`configurationCache`/`fingerprints`/`vcs`/`processes` already arrive this way,
-  [PayloadAssembler.kt:136](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)).
+  [PayloadAssembler.kt:136](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)).
   Gated on `extension.enabled`; every probe wrapped in the `guarded` idiom
-  ([EnvironmentValueSource.kt:98](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt))
+  ([EnvironmentValueSource.kt:98](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt))
   → never fails the build.
   - *Config-time capture (params, CC-safe scalars):* the seven `StartParameter` getters, read in
     `apply()` exactly as `isParallelProjectExecutionEnabled`/`maxWorkerCount` already are for
-    fingerprints ([BuildHoundSettingsPlugin.kt:255-256](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)),
+    fingerprints ([BuildHoundSettingsPlugin.kt:255-256](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)),
     plus the two `gradle.properties` **paths** (`<rootDir>` and `settings.gradle.gradleUserHomeDir`)
     as `String`s — locations only, no config-phase file read.
   - *Execution-time (`obtain()`):* read `file.encoding`/`user.language`+`user.country` sysprops;
@@ -97,11 +97,11 @@ golden), `buildhound-server` (baseline filter). Payload `schemaVersion` stays **
     StartParameter scalars *and* the `android.*` family's `-P` override channel
     (`StartParameter.projectProperties`, only reachable at `apply()`-time) remain baked (see Risks).
 - **Server — baseline hygiene.** `baselineWindow`
-  ([PostgresStores.kt:241](../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt))
+  ([PostgresStores.kt:241](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt))
   gains two jsonb guards —
   `AND (payload->'environment'->'invocation'->>'rerunTasks') IS DISTINCT FROM 'true'` and the same
   for `refreshDependencies` — matching how `benchmarkSeries` already filters jsonb
-  ([PostgresStores.kt:564](../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt));
+  ([PostgresStores.kt:564](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt));
   the `InMemoryBuildStore` filter mirrors it (plan-025 two-store parity). Bounded by the tight
   baseline key + `LIMIT N`, so cheap at pilot scale; an extracted hot column is a follow-up if
   volume strains it (the call plan 032 made for toolchain).

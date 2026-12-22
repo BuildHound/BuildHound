@@ -78,7 +78,7 @@ connectors read correlation keys already in the ingested payload and write to pl
 
 **Correlation keys (verified in source).** GHA today: `ci.provider == "github-actions"`,
 `ci.runId == GITHUB_RUN_ID`, `ci.buildUrl == {server}/{owner/repo}/actions/runs/{runId}`
-([CiEnvironmentProviders.kt:47-78](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt));
+([CiEnvironmentProviders.kt:47-78](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt));
 `owner/repo` derivable from `buildUrl`, API host `api.github.com` or GHES `{server}/api/v3`).
 The run-attempt number is not stored today — [plan 027](027-ci-env-breadth.md) adds
 `runAttempt` to `ci.attributes` + an `/attempts/N` `buildUrl` suffix; this connector reads
@@ -137,7 +137,7 @@ publishing the HTML artifact via `artifacts:paths`, optional verdict gate.
 plugin-side `CiEnvironmentProvider` recipe: implement `id` + `detect(env): CiContext?`,
 register via `META-INF/services` on the settings classpath, discovery order (built-ins →
 `ServiceLoader` extras → generic, first-non-null wins,
-[CiValueSource.kt:48-49](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/CiValueSource.kt)),
+[CiValueSource.kt:48-49](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/CiValueSource.kt)),
 the no-`javascript:`/no-PII rules, and how `runId` becomes the connector correlation key.
 `docs/extending-ci-connector.md` — the server-side `CiConnector` recipe: implement
 `fetchRun`/`buildLink` (+ optional `parseWebhook`), declare `capabilities`, add to the

@@ -24,17 +24,17 @@
 - Configuration-time task dictionary (path → type + cacheable + nonCacheableReason) from
   `gradle.taskGraph.whenReady { it.allTasks }`, snapshotted into `TaskEventCollector`
   service parameters; empty under isolated projects via the already-injected
-  `BuildFeatures` ([BuildHoundSettingsPlugin.kt:23](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
+  `BuildFeatures` ([BuildHoundSettingsPlugin.kt:23](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
 - Populate the existing (never-populated) schema fields `TaskExecution.type`,
-  `cacheable`, `nonCacheableReason` ([BuildPayload.kt:98–103](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)).
+  `cacheable`, `nonCacheableReason` ([BuildPayload.kt:98–103](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)).
 - `cacheableHitRate` recomputed over a cacheable-only denominator; null (not the old
   mixed number) when no cacheable flags exist in the payload.
 - `configurationMs` measured by extending `DaemonState` (apply mark → task-graph-ready
   mark); `0` on a CC hit, null when unmeasurable. Threaded through
   `DerivedMetricsCalculator.compute`, which hardcodes null today
-  ([DerivedMetricsCalculator.kt:23](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt)).
+  ([DerivedMetricsCalculator.kt:23](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt)).
 - Scrubber coverage for `nonCacheableReason` — mandated in advance by the scrubber's own
-  contract ([PayloadScrubber.kt:5–7](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/PayloadScrubber.kt)).
+  contract ([PayloadScrubber.kt:5–7](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/PayloadScrubber.kt)).
 - New golden file pinning the populated shape; architecture decision-log rows.
 
 **Out:** `avoidedMs`/`criticalPathMs` — stay hardcoded null until cache-origin/graph data
@@ -49,13 +49,13 @@ every field already exists with a null default, so old payloads and servers are 
 
 **Current behavior (verified):** `TaskEventCollector.onFinish` builds `TaskExecution`
 without `type`/`cacheable`/`nonCacheableReason`
-([TaskEventCollector.kt:28–36](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt));
+([TaskEventCollector.kt:28–36](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt));
 the service is registered with `BuildServiceParameters.None` at apply
-([BuildHoundSettingsPlugin.kt:45–50](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
+([BuildHoundSettingsPlugin.kt:45–50](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
 `cacheableHitRate` counts (FROM_CACHE + UP_TO_DATE) / (those + EXECUTED) over **all**
-tasks ([DerivedMetricsCalculator.kt:32–37](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt)).
-`DaemonState` records only booleans ([DaemonState.kt:24–33](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/DaemonState.kt)),
-consumed once per build by the finalizer ([TelemetryFinalizerAction.kt:97](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt)).
+tasks ([DerivedMetricsCalculator.kt:32–37](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt)).
+`DaemonState` records only booleans ([DaemonState.kt:24–33](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/DaemonState.kt)),
+consumed once per build by the finalizer ([TelemetryFinalizerAction.kt:97](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt)).
 
 **Dictionary.** In `apply()` (root build only — included builds already return early,
 BuildHoundSettingsPlugin.kt:38–41), register `settings.gradle.taskGraph.whenReady`. The
@@ -102,7 +102,7 @@ mixed-denominator number — honest-nulls principle (plan 005); mixing two metri
 definitions in one trend line is worse than a gap. Consumers already tolerate null:
 finalizer log prints "n/a" (TelemetryFinalizerAction.kt:141), dashboard/report chips are
 null-guarded, and the trend average drops nulls
-([BuildStore.kt:116,128](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)).
+([BuildStore.kt:116,128](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)).
 
 **configurationMs.** `DaemonState` gains monotonic timestamps: `configurationRan()`
 (already called at apply, BuildHoundSettingsPlugin.kt:43) records a start nanotime; a new
@@ -113,7 +113,7 @@ and ordered. The finalizer derives the payload value: CC state HIT → `0` (conf
 was skipped; entry-load time is not measured, documented approximation), otherwise the
 measured duration or null. It rides through a new `configurationMs` parameter on
 `PayloadAssembler.assemble` → `DerivedMetricsCalculator.compute`
-([PayloadAssembler.kt:72](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)).
+([PayloadAssembler.kt:72](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)).
 The measurement starts at settings-plugin apply, so init-script/settings-compile time is
 excluded — stated approximation, same v0 shared-daemon caveat as DaemonState today.
 

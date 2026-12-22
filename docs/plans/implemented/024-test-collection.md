@@ -72,21 +72,21 @@
 
 **Current behavior (verified).** `TaskEventCollector.onFinish` records every
 `TaskFinishEvent` — Test tasks included — into `TaskExecution` records, but captures
-nothing test-specific ([TaskEventCollector.kt:25-37](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt));
+nothing test-specific ([TaskEventCollector.kt:25-37](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt));
 the service is registered with `BuildServiceParameters.None`
-([BuildHoundSettingsPlugin.kt:45-50](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
+([BuildHoundSettingsPlugin.kt:45-50](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)).
 `BuildPayload` has **no `tests` field at all** today
-([BuildPayload.kt:12-34](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt))
+([BuildPayload.kt:12-34](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt))
 — spec §4 shows one, but it was never added (the golden file has no `tests` key either,
-[build-payload-v1.json](../../buildhound-commons/src/jvmTest/resources/golden/build-payload-v1.json)).
+[build-payload-v1.json](../../../buildhound-commons/src/jvmTest/resources/golden/build-payload-v1.json)).
 Adding it is a pure additive schema change. The FlowAction already reads whatever it needs
 at execution time and hands collected data to `PayloadAssembler.assemble`, which scrubs the
-whole payload once ([TelemetryFinalizerAction.kt:110-125](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt),
-[PayloadAssembler.kt:74-75](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)).
+whole payload once ([TelemetryFinalizerAction.kt:110-125](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt),
+[PayloadAssembler.kt:74-75](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)).
 The dashboard detail view renders purely client-side from `GET /v1/builds/{buildId}`
-([Routes.kt:118-125](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt),
-[dashboard.js:120-173](../../buildhound-server/src/main/resources/web/dashboard.js)); the
-full payload is stored as jsonb ([PostgresStores.kt:58-64](../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)),
+([Routes.kt:118-125](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt),
+[dashboard.js:120-173](../../../buildhound-server/src/main/resources/web/dashboard.js)); the
+full payload is stored as jsonb ([PostgresStores.kt:58-64](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)),
 so a per-build tests view needs **no store/migration change** — it queries the existing
 jsonb payload on read.
 
@@ -174,7 +174,7 @@ object TestUnitKey {
 `BuildPayload` gains `val tests: List<TestTaskResult> = emptyList()` and the schema keeps a
 reserved `val allCases: List<TestCaseDetail> = emptyList()` **inside** `TestTaskResult` (spec
 §3.5's "optional `allCases` array so expanding granularity later is additive"). Old servers
-tolerate the new fields via `ignoreUnknownKeys` ([BuildHoundJson.kt](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildHoundJson.kt));
+tolerate the new fields via `ignoreUnknownKeys` ([BuildHoundJson.kt](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildHoundJson.kt));
 old plugins omit them (empty-list defaults, `explicitNulls = false`).
 
 **Join key, pinned.** `TestUnitKey.of(module, classFqcn)` lives in commons and is the single
@@ -220,7 +220,7 @@ the raw pre-truncation message so it stays a stable flaky-signal key.
    per-class rollups, one failed and one retried case, `truncatedClasses`); `GoldenPayloadTest`
    cases (decode, round-trip lossless, absent-field default, `TestUnitKey.of` exact-format
    consistency). **`build-payload-v1.json` is not touched** (additive-only rule).
-4. `buildhound-commons` `PayloadScrubber.scrub` ([PayloadScrubber.kt:28-34](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/PayloadScrubber.kt)):
+4. `buildhound-commons` `PayloadScrubber.scrub` ([PayloadScrubber.kt:28-34](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/PayloadScrubber.kt)):
    route each `tests[].failedOrRetried[].message` through `scrubText`; update the class-KDoc
    free-text inventory (adds test failure text alongside execution reasons). `PayloadScrubberTest`
    cases: absolute path in a message, secret-shaped assertion text.
@@ -315,7 +315,7 @@ Ran a real `java` + JUnit 5 module on Gradle 9.6.1 (CC on), a passing + a failin
   `TestResultCollector` temp-dir tests: missing dir → `[]`, stale-XML-from-prior-build (task
   not executed this run) ignored, unreadable dir → `[]` + no throw.
 - **TestKit functional** (patterns from
-  [BuildHoundSettingsPluginFunctionalTest.kt](../../buildhound-gradle-plugin/src/functionalTest/kotlin/dev/buildhound/gradle/BuildHoundSettingsPluginFunctionalTest.kt)):
+  [BuildHoundSettingsPluginFunctionalTest.kt](../../../buildhound-gradle-plugin/src/functionalTest/kotlin/dev/buildhound/gradle/BuildHoundSettingsPluginFunctionalTest.kt)):
   (a) JVM fixture with a passing + a failing test → payload `tests` has the task with correct
   per-class counts, the failing case in `failedOrRetried`, build still SUCCESS for the
   telemetry (plugin never fails the build; the *build itself* fails on the test — assert the

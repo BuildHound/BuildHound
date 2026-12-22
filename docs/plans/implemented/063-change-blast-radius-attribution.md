@@ -46,7 +46,7 @@ the original design.
 **Modules:** `buildhound-gradle-plugin` (new ValueSource + finalizer write), `buildhound-commons`
 (additive schema + golden), `buildhound-server` (migration, ingest insert, one rollup, dashboard card).
 
-**Collection — `ChangedModulesValueSource`** (mirrors [`VcsValueSource`](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/VcsValueSource.kt)):
+**Collection — `ChangedModulesValueSource`** (mirrors [`VcsValueSource`](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/VcsValueSource.kt)):
 external-process I/O, so it is re-obtained when the Flow action realizes it each build — inheriting
 the exact CC-hit-replay caveat `VcsValueSource` documents (a CC *hit* skips config, so a base baked at
 store time is replayed; acceptable, same as `vcs`). `obtain()`:
@@ -66,7 +66,7 @@ Reuse `GitExec`/`BoundedExec` (bounded, `--relative` also confines output to the
 
 **Module-dir index (CC-critical).** Dereferencing the live `Settings` model inside an execution-time
 lambda is a CC violation, and descriptors are empty at `apply()`. Use the `toolchainHolder` precedent
-([`BuildHoundSettingsPlugin.kt:69,271`](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)):
+([`BuildHoundSettingsPlugin.kt:69,271`](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)):
 fill an `AtomicReference<Map<String,String>>` in `settings.gradle.settingsEvaluated { }` (read the
 `settings.rootProject` descriptor tree — `path` + `projectDir` relativized to `rootDir`, forward-slash,
 `runCatching`), then wire `spec.parameters.moduleDirIndex.set(providers.provider { holder.get() })`. The

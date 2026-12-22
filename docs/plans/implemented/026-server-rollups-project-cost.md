@@ -41,7 +41,7 @@
 - Task `type`/`cacheable` population itself — **plan 016** (hard dependency; by-type is null
   until it lands).
 - True per-task `avoidanceSavings` / `avoidedMs` from cache-origin timings — **plan 038**
-  (hardcoded null today, [DerivedMetricsCalculator.kt:20](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt));
+  (hardcoded null today, [DerivedMetricsCalculator.kt:20](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt));
   this plan defines negative avoidance against data that exists (see §3), not against 038's field.
 - Build comparison endpoint / input fingerprints — **plan 022**.
 - CC miss-reason rollup (the fourth eBay summarizer) — **plan 035** (capture is the hard part).
@@ -60,14 +60,14 @@ plugin change and **no payload-schema change** — every input already ships.
 
 **Current behavior (verified).** The server has three tables — `projects`, `api_tokens`,
 `builds` — with the full schema-v1 document in `builds.payload` (jsonb) and only envelope columns
-extracted ([V1__core.sql:32-48](../../buildhound-server/src/main/resources/db/migration/V1__core.sql));
+extracted ([V1__core.sql:32-48](../../../buildhound-server/src/main/resources/db/migration/V1__core.sql));
 there is **no `tasks` table and no rollup job**, and nothing reads into the jsonb payload
-([BuildStore.kt:47-60](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt),
-[PostgresStores.kt:136-175](../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)).
+([BuildStore.kt:47-60](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt),
+[PostgresStores.kt:136-175](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)).
 Each payload task already carries `path`, `module` (derived `taskPath.substringBeforeLast(':')`,
-[TaskEventCollector.kt:30](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt)),
+[TaskEventCollector.kt:30](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt)),
 `startMs`, `durationMs`, `outcome`, and — once plan 016 lands — `type`/`cacheable`
-([BuildPayload.kt:94-107](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)).
+([BuildPayload.kt:94-107](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt)).
 `environment.userId` is the pseudonymized `u_…` HMAC value (spec §3.7; golden file pins `u_9e1b44c0`).
 
 **Why a normalized table, not jsonb scans.** Project Cost and by-type rankings aggregate over
@@ -75,14 +75,14 @@ every task of every build in a window; repeated `jsonb_array_elements` scans of 
 table would be O(builds × tasks) per request with no usable index. A `task_executions` table
 written on ingest keys the hot dimensions (module, type, name, outcome) and *is* spec §5's declared
 `tasks` hypertable — landed now, TimescaleDB conversion deferred like `builds`
-([V1__core.sql:30-31](../../buildhound-server/src/main/resources/db/migration/V1__core.sql)). Row
+([V1__core.sql:30-31](../../../buildhound-server/src/main/resources/db/migration/V1__core.sql)). Row
 count is bounded by the per-payload task cap plan 019 enforces at assembly.
 
 **Migration `V{n}__task_executions.sql`** (claim the next free version integer at implementation
 time — plans 025/026/028/031/036/037/039 all add migrations, so the merge order determines
 numbering; renumber deterministically to the next free `V{n}` when merging) (additive; older
 deploys migrate forward on boot,
-[Application.kt:85](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)):
+[Application.kt:85](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)):
 
 ```sql
 CREATE TABLE task_executions (
@@ -147,7 +147,7 @@ disabled-task list).
   median via SQL `percentile_cont(0.5)`.
 
 **Endpoints (server).** Three `GET /v1/rollups/*` routes added to `queryRoutes`
-([Routes.kt:107-135](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)),
+([Routes.kt:107-135](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)),
 each read-scope-authenticated via `authenticatedProject(tokens, TokenScope::allowsRead)`,
 tenant-scoped by `project.id`, storage outages → 503 through `respondQuery`, `days` clamped
 `[1,365]` like `/v1/trends`. Response DTOs are server-owned `@Serializable` classes (commons stays
@@ -157,15 +157,15 @@ dev + `testApplication` working) and `PostgresBuildStore` runs SQL over `task_ex
 exactly.
 
 **Dashboard Tasks explorer (`#/tasks`).** New route in `dashboard.js`
-([dashboard.js:257-271](../../buildhound-server/src/main/resources/web/dashboard.js)) with three
+([dashboard.js:257-271](../../../buildhound-server/src/main/resources/web/dashboard.js)) with three
 sections — Project Cost table, Task Duration (name/type toggle; by-type shows the "enable plan 016"
 empty state when `byTypeAvailable` is false), Negative Avoidance table. All strings reach the DOM
 via the existing `el()`/`textContent` helper (payload untrusted,
-[dashboard.js:27-32](../../buildhound-server/src/main/resources/web/dashboard.js)); badge classes
-stay allowlisted ([dashboard.js:21-22](../../buildhound-server/src/main/resources/web/dashboard.js)).
-Nav link in `index.html` ([index.html:38-44](../../buildhound-server/src/main/resources/web/index.html));
+[dashboard.js:27-32](../../../buildhound-server/src/main/resources/web/dashboard.js)); badge classes
+stay allowlisted ([dashboard.js:21-22](../../../buildhound-server/src/main/resources/web/dashboard.js)).
+Nav link in `index.html` ([index.html:38-44](../../../buildhound-server/src/main/resources/web/index.html));
 the CSP style hash recomputes from served bytes
-([DashboardRoutes.kt:29-40](../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
+([DashboardRoutes.kt:29-40](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
 
 ## 4. Implementation steps
 
@@ -178,7 +178,7 @@ the CSP style hash recomputes from served bytes
 3. **server** — `PostgresBuildStore.save`: wrap the build insert + task-row batch insert in one
    transaction on a single connection (`autoCommit=false`); insert task rows only when the build
    row was newly inserted; map `name`/`module`/`user_id`/`started_at` from the payload. Keep the
-   SQLSTATE-22 permanent-vs-outage classification ([Routes.kt:82-93](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt))
+   SQLSTATE-22 permanent-vs-outage classification ([Routes.kt:82-93](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt))
    working (any data-shaped failure still surfaces as `SQLException` to the route).
 4. **server** — `BuildStore` interface + `InMemoryBuildStore`: add `projectCost`,
    `taskDuration`, `negativeAvoidance` (in-memory computes over stored payload task lists,
@@ -234,7 +234,7 @@ the CSP style hash recomputes from served bytes
 
 - **Ingest write amplification / DoS surface:** every build now writes N task rows in the ingest
   transaction. Bounded by the per-payload task cap plan 019 enforces at assembly and the
-  server's existing decompressed-size cap ([Routes.kt:34-35](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt));
+  server's existing decompressed-size cap ([Routes.kt:34-35](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt));
   batch insert in one round trip. If pilot volume strains it, the fallback is a background
   post-processing job (spec §5's "async post-processing") — noted, not built now.
 - **Idempotency:** task rows must be written iff the `builds` insert was new; a re-ingested build
@@ -255,7 +255,7 @@ the CSP style hash recomputes from served bytes
   never the ids — no de-pseudonymization, no new PII, spec §3.7 intact. Module/type/name are the
   same exposure class as task paths already stored. No absolute paths, env dumps, or tokens enter
   `task_executions` (task fields are already-scrubbed payload values). New endpoints are
-  read-scope-gated and rate-limited by the existing query limiter ([Application.kt:135](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)).
+  read-scope-gated and rate-limited by the existing query limiter ([Application.kt:135](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)).
 - **Security:** all rollup SQL uses bound parameters and fixed column group-bys (no free text);
   `days`/`limit` are clamped ints; top-25 caps bound result size so a large window can't return an
   unbounded ranking. No `XForwardedHeaders` assumption changes.

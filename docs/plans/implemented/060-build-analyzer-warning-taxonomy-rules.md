@@ -58,18 +58,18 @@ schema v1 and is core (not internal-adapters).
 **No new collection, no schema bump (say it loudly).** Every classification input already exists on
 `TaskExecution` (schema v1): `outcome` (`TaskOutcome`), `type` (plan 016), `incremental: Boolean`
 (populated from the Tooling `TaskExecutionResult.isIncremental`,
-[TaskEventCollector.kt:105](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt)),
+[TaskEventCollector.kt:105](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt)),
 and `executionReasons: List<String>` (from `TaskExecutionResult.executionReasons`,
-[:106](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt) —
-already **scrubbed plaintext**, [PayloadScrubber.kt:40-44](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/PayloadScrubber.kt)).
+[:106](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TaskEventCollector.kt) —
+already **scrubbed plaintext**, [PayloadScrubber.kt:40-44](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/PayloadScrubber.kt)).
 The only additive surface is the **server-owned** `WarningsRollup`/`WarningRow` DTOs.
 
 **Read straight from jsonb — no `task_executions` column, no migration (the load-bearing choice).**
 `task_executions` (plan 026) does **not** carry `incremental`/`executionReasons`, and the Warnings
 rules need both. Rather than add columns, this plan reads the two fields from the payload jsonb
 directly — the exact posture `toolchainAdoption` already uses
-([BuildStore.kt:550](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt),
-[PostgresStores.kt:728](../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)).
+([BuildStore.kt:550](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt),
+[PostgresStores.kt:728](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)).
 Two reasons this beats a column: (1) plan 032 **deliberately added zero migrations** to sidestep the
 unpinned-`V{n}` Flyway race (025/026/028/031/036/037/039/040/057 each grab "next free" at merge) —
 a new column re-enters it; (2) a new nullable column is NULL for every pre-migration row, so the
@@ -112,13 +112,13 @@ scale — which is why warnings get their **own** route, keeping `/rollups/bottl
   is the fixed enum name; the client maps it to copy.
 - **Store method.** `BuildStore.warnings(projectId, period, nowMs): WarningsRollup`.
   `InMemoryBuildStore` extends `taskRowsOf`
-  ([BuildStore.kt:633](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt))
+  ([BuildStore.kt:633](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt))
   to the richer `WarningTaskRow` and defers to `WarningCalculator`; `PostgresBuildStore` runs the
   `jsonb_array_elements(b.payload->'tasks')` window scan (bound params, fixed jsonb paths, benchmark
   excluded, `mode <> 'BENCHMARK'`) and defers to the **same** calculator — byte-for-byte parity
   (plan 026/032 discipline).
 - **Route.** `GET /v1/rollups/warnings` appended to `queryRoutes`
-  ([Routes.kt:476-479](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)),
+  ([Routes.kt:476-479](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)),
   copied verbatim from `/rollups/bottlenecks`: `authenticatedProject(tokens, TokenScope::allowsRead)`,
   tenant-scoped, `respondQuery` 503-on-outage, `periodParam()` clamp.
 - **Dashboard.** `bottlenecksView()` gains a **Warnings** section that fetches `/v1/rollups/warnings`

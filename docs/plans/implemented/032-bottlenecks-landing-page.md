@@ -79,22 +79,22 @@ every input already ships. **No new migration in the default design** (see below
 **Current behavior (verified).** The server exposes exactly three read endpoints — `GET /v1/builds`
 (list), `GET /v1/builds/{buildId}` (full payload), `GET /v1/trends` (daily buckets) — all computed
 on read over the `builds` table, tenant-scoped, read-scope gated
-([Routes.kt:107-135](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt),
-[BuildStore.kt:47-60](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)).
+([Routes.kt:107-135](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt),
+[BuildStore.kt:47-60](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)).
 `builds` extracts only envelope hot columns; the full schema-v1 document is in `builds.payload`
-jsonb ([V1__core.sql:32-48](../../buildhound-server/src/main/resources/db/migration/V1__core.sql)).
+jsonb ([V1__core.sql:32-48](../../../buildhound-server/src/main/resources/db/migration/V1__core.sql)).
 The dashboard is three hash routes (`#/builds` default, `#/trends`, `#/build/{id}`) in a single
 zero-dependency `dashboard.js` under a strict CSP (`script-src 'self'`, hash-pinned style;
-[DashboardRoutes.kt:29-40](../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)),
-default landing is the builds list ([dashboard.js:257-271](../../buildhound-server/src/main/resources/web/dashboard.js)).
+[DashboardRoutes.kt:29-40](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)),
+default landing is the builds list ([dashboard.js:257-271](../../../buildhound-server/src/main/resources/web/dashboard.js)).
 
 **Toolchain data reality (verified — this is the load-bearing honesty constraint).** The plugin
 populates only `toolchain.gradle` and `toolchain.jdk`
-([PayloadAssembler.kt:67](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)
+([PayloadAssembler.kt:67](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadAssembler.kt)
 reads `EnvironmentValueSource.gradleVersion`/`jdkVersion`,
-[EnvironmentValueSource.kt:68-69](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt)).
+[EnvironmentValueSource.kt:68-69](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/EnvironmentValueSource.kt)).
 `agp`/`kgp`/`ksp` exist in `ToolchainInfo`
-([BuildPayload.kt:69-75](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt))
+([BuildPayload.kt:69-75](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/BuildPayload.kt))
 but are **always null**. The adoption view therefore ships real distributions for Gradle and JDK
 and an explicit "not collected yet" degraded panel for AGP/KGP/KSP — never an empty chart the user
 mistakes for "everyone on one version". `environment.userId` is the pseudonymized `u_…` HMAC
@@ -128,7 +128,7 @@ it claims the next free `V{n}__toolchain_cols.sql` at implementation time (not a
 this plan) and adds a decision-log row; the plan is written to not require it.
 
 **Endpoints (server).** Two `GET /v1/rollups/*` routes appended to `queryRoutes`
-([Routes.kt:107-135](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)),
+([Routes.kt:107-135](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)),
 matching plan 026's shape exactly: read-scope authenticated via
 `authenticatedProject(tokens, TokenScope::allowsRead)`, tenant-scoped by `project.id`, storage
 outages → 503 via `respondQuery`, window param clamped (`period` `[1,90]`, `days` `[1,365]`).
@@ -145,7 +145,7 @@ DB-less dev + `testApplication` working) and `PostgresBuildStore` runs SQL agree
 plan-026 two-store parity discipline).
 
 **Dashboard Bottlenecks landing page.** `route()` default changes from builds to a new
-`bottlenecksView()` ([dashboard.js:257-271](../../buildhound-server/src/main/resources/web/dashboard.js)),
+`bottlenecksView()` ([dashboard.js:257-271](../../../buildhound-server/src/main/resources/web/dashboard.js)),
 `#/` and `#/bottlenecks` both resolve to it; `#/builds`/`#/trends`/`#/build/{id}` unchanged. The
 page renders: a KPI card strip (build count, success rate, avg duration, hit rate) each with a
 **semantically-coloured delta chip** — failure/duration increases red, hit-rate/success increases
@@ -154,11 +154,11 @@ four ranked bottleneck tables with plain-language count-summary headers, explici
 "View more" links into `#/tasks`/`#/trends`; and the toolchain-adoption section (Gradle/JDK
 distribution bars + behind-list, AGP/KGP/KSP degraded panel). All payload-derived strings reach the
 DOM via the existing `el()`/`textContent` helper (payload untrusted,
-[dashboard.js:27-32](../../buildhound-server/src/main/resources/web/dashboard.js)); badge/delta CSS
-classes stay allowlisted like [dashboard.js:21-22](../../buildhound-server/src/main/resources/web/dashboard.js);
-new nav link in `index.html` ([index.html:38-44](../../buildhound-server/src/main/resources/web/index.html));
+[dashboard.js:27-32](../../../buildhound-server/src/main/resources/web/dashboard.js)); badge/delta CSS
+classes stay allowlisted like [dashboard.js:21-22](../../../buildhound-server/src/main/resources/web/dashboard.js);
+new nav link in `index.html` ([index.html:38-44](../../../buildhound-server/src/main/resources/web/index.html));
 the CSP style hash recomputes from served bytes automatically
-([DashboardRoutes.kt:29-40](../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
+([DashboardRoutes.kt:29-40](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
 Degraded/empty states reuse plan 018's renderer: no builds in window → get-started/empty copy; a
 dimension with no data → an amber "unlock this" line (Gradle/JDK always present, AGP/KGP/KSP the
 honest "populate task types style" note; cache-miss hotspots note plan 016 when `cacheable` is all
@@ -273,7 +273,7 @@ null).
 - **Security:** all rollup SQL uses bound parameters and fixed column/jsonb-path group-bys (no free
   text); `period`/`days`/top-N are clamped ints; both routes are read-scope-gated and covered by the
   existing query + per-host rate limiters
-  ([Application.kt:149-152](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)).
+  ([Application.kt:149-152](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)).
   No `XForwardedHeaders` assumption changes. The CSP stays `script-src 'self'` with hash-pinned
   styles; every new string is `textContent`, no `innerHTML`.
 - **CC / isolated projects / plugin failure paths:** not applicable — server + dashboard only; no
