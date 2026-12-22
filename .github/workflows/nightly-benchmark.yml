@@ -50,10 +50,11 @@ jobs:
       - run: |
           if [ -z "$BUILDHOUND_SAMPLE_SERVER_URL" ]; then exit 0; fi
           # The body tells the ingest server from a proxy, or the public site, that also answers 200.
+          # curl appends the status code, so jq sees exactly two values: the body and 200.
           # No -S: the URL is an unmasked variable, and curl's own errors print the host.
-          if ! health=$(curl -fs --globoff --proto '=https' --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 \
+          if ! health=$(curl -fs --globoff --proto '=https' --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 -w '\n%{http_code}' \
             "${BUILDHOUND_SAMPLE_SERVER_URL%/}/health") ||
-            ! jq -e '.status == "ok"' <<<"$health" >/dev/null 2>&1; then
+            ! jq -es 'length == 2 and .[0].status == "ok" and .[1] == 200' <<<"$health" >/dev/null 2>&1; then
             echo "::error title=BuildHound benchmark::the ingest server failed its health check, so the benchmark matrix was skipped"
             exit 1
           fi

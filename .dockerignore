@@ -2,8 +2,6 @@
 **/.gradle
 **/.kotlin
 **/build
-**/.env*
-**/local.properties
 # Not used by any image, and gigabytes on a machine that has built the samples.
 samples
 .claude
@@ -25,3 +23,6 @@ deploy/dokploy/*
 !deploy/dokploy/db/*.sh
 !deploy/dokploy/volume-guard.sh
 *.md
+# Last, because the last match wins: no exception above may bring local secrets back in.
+**/.env*
+**/local.properties
