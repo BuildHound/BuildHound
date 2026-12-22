@@ -134,8 +134,11 @@ class TestCollectionFunctionalTest {
     @Test
     fun `test results survive reuse of an entry after another test task stored another entry`() {
         setUpJavaJunitProject()
-        // No sources, so :otherTest runs nothing; it only contributes a location of its own.
-        File(projectDir, "build.gradle.kts").appendText("\ntasks.register<Test>(\"otherTest\")\n")
+        // Explicitly empty, because Gradle 8 defaults it to the test source set: :otherTest runs
+        // nothing and only contributes a location of its own.
+        File(projectDir, "build.gradle.kts").appendText(
+            "\ntasks.register<Test>(\"otherTest\") { testClassesDirs = files(); classpath = files() }\n",
+        )
 
         assertTestResultsSurviveInterveningBuild("otherTest")
     }
