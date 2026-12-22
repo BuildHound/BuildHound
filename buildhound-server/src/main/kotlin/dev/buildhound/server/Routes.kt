@@ -748,27 +748,22 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // Server-side rollups over the normalized task_executions table (plan 026). Read-scope,
         // tenant-scoped, days clamped like /trends, top-25 result caps enforced in the store.
         get("/rollups/project-cost") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.projectCost(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.projectCost(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
         get("/rollups/task-duration") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.taskDuration(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.taskDuration(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
         get("/rollups/negative-avoidance") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
                 store.negativeAvoidance(
-                    project.id,
-                    days,
+                    projectId,
+                    call.daysParam(),
                     System.currentTimeMillis(),
-                    projectKey.value,
+                    projectKey,
                 )
             }
         }
@@ -777,10 +772,9 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // already-collected task types — zero new collection. Read-scope, tenant-scoped, days clamped
         // like its taskDuration/projectCost/negativeAvoidance siblings (benchmark builds included).
         get("/rollups/plugin-cost") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.pluginCost(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.pluginCost(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // Costliest modules to change (plan 063, research F13): ranks each changed Gradle module by the
@@ -789,15 +783,12 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // clamped like its projectCost/plugin-cost siblings (benchmark builds included). Empty when no
         // windowed build carried a changedModules block.
         get("/rollups/change-blast-radius") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
                 store.changeBlastRadius(
-                    project.id,
-                    days,
+                    projectId,
+                    call.daysParam(),
                     System.currentTimeMillis(),
-                    projectKey.value,
+                    projectKey,
                 )
             }
         }
@@ -809,20 +800,17 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // (buildFilterOrNull); this is the dedicated view for them. Unknown filter values simply
         // return empty groups.
         get("/benchmark/series") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            val params = call.request.queryParameters
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                val params = call.request.queryParameters
                 store.benchmarkSeries(
-                    project.id,
+                    projectId,
                     scenario = params["scenario"],
                     isolationMode = params["isolationMode"],
                     branch = params["branch"],
-                    days = days,
+                    days = call.daysParam(),
                     nowMs = System.currentTimeMillis(),
                     workersMax = params["workersMax"]?.toIntOrNull(),
-                    projectKey = projectKey.value,
+                    projectKey = projectKey,
                 )
             }
         }
@@ -830,25 +818,21 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // "What got worse" landing rollup (plan 032, spec §6): this window vs the prior equal window.
         // Read-scope, tenant-scoped; period clamped to [1, 90] (two windows = up to 180 days scanned).
         get("/rollups/bottlenecks") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val period = call.periodParam()
-            call.respondQuery { store.bottlenecks(project.id, period, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.bottlenecks(projectId, call.periodParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // Toolchain adoption (plan 032, spec §6): per-dimension version distribution + hashed distinct
         // users + "who is behind". Read-scope, tenant-scoped, days clamped like /trends. AGP/KGP/KSP
         // report available=false until the plugin collects them.
         get("/rollups/toolchain") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
                 store.toolchainAdoption(
-                    project.id,
-                    days,
+                    projectId,
+                    call.daysParam(),
                     System.currentTimeMillis(),
-                    projectKey.value,
+                    projectKey,
                 )
             }
         }
@@ -858,10 +842,9 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // build-logic-invalidation-storm candidate. Read-scope, tenant-scoped, days clamped like
         // /trends; benchmark builds excluded (the bottlenecks/toolchain fleet-view convention).
         get("/rollups/rerun-causes") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.rerunCauses(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.rerunCauses(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // Build-Analyzer-style warning taxonomy (plan 060, research F10): three rule-based candidate
@@ -869,10 +852,9 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // DYNAMIC_DEBUG_VALUES). Read-scope, tenant-scoped; period clamped like /rollups/bottlenecks
         // (its own jsonb scan, not task_executions — see BuildStore.warnings).
         get("/rollups/warnings") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val period = call.periodParam()
-            call.respondQuery { store.warnings(project.id, period, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.warnings(projectId, call.periodParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // Cache-miss diagnostics (plan 068, research F18): non-relocatable-task candidates (self-gated
@@ -881,15 +863,12 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // name-pattern notes. Read-scope, tenant-scoped, days clamped like /trends; benchmark builds
         // excluded (the bottlenecks/toolchain/rerun-causes/warnings fleet-view convention).
         get("/rollups/cache-miss-diagnostics") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
                 store.cacheMissDiagnostics(
-                    project.id,
-                    days,
+                    projectId,
+                    call.daysParam(),
                     System.currentTimeMillis(),
-                    projectKey.value,
+                    projectKey,
                 )
             }
         }
@@ -900,10 +879,9 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // Two-tier: remoteHitRateAvailable=false degrades to the config-snapshot summary. Read-scope,
         // tenant-scoped, days clamped like /trends; benchmark builds excluded (the fleet-view convention).
         get("/rollups/cache-roi") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.cacheRoi(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.cacheRoi(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // CC economics + reuse diagnostics (plan 064, research F14): the advisory CI-reuse class (an
@@ -912,10 +890,9 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // Read-scope, tenant-scoped, days clamped like /trends; benchmark builds excluded (the fleet-view
         // convention). The per-day CC counters ride on /trends' TrendPoints; this is the window rollup.
         get("/rollups/cc-economics") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.ccEconomics(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.ccEconomics(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // Fleet recommendations (plan 054, research F4): five rule-based families (hygiene/threshold, KAPT
@@ -925,17 +902,15 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // fleet-view convention, via windowPayloads). Empty (never an error) on no data; MEASURED vs
         // ESTIMATED origins keep the hedged blog/JDK-floor numbers honest.
         get("/rollups/recommendations") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                val days = call.daysParam()
                 val payloads =
                     store.windowPayloads(
-                        project.id,
+                        projectId,
                         days,
                         MAX_RECOMMENDATION_ROWS,
                         System.currentTimeMillis(),
-                        projectKey.value,
+                        projectKey,
                     )
                 RecommendationsRollup(
                     period = days,
@@ -954,22 +929,19 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // here — each sub-panel degrades independently (an enrichment error omits that panel, never a
         // 500), while a storage outage on the core read still 503s through respondQuery.
         get("/rollups/delivery-health") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery {
-                val core = store.deliveryHealth(project.id, days, System.currentTimeMillis(), projectKey.value)
-                enrichDeliveryHealth(core, project.id, days, store, ciSpans, projectKey = projectKey.value)
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                val days = call.daysParam()
+                val core = store.deliveryHealth(projectId, days, System.currentTimeMillis(), projectKey)
+                enrichDeliveryHealth(core, projectId, days, store, ciSpans, projectKey = projectKey)
             }
         }
 
         // Flaky-test detection (plan 036, spec §5): two-signal per-(module, class) records over the
         // window, ranked by flake rate. Read-scope, tenant-scoped, days clamped like /trends.
         get("/flaky") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            val days = call.daysParam()
-            call.respondQuery { store.flaky(project.id, days, System.currentTimeMillis(), projectKey.value) }
+            call.respondProjectRead(tokens) { projectId, projectKey ->
+                store.flaky(projectId, call.daysParam(), System.currentTimeMillis(), projectKey)
+            }
         }
 
         // Tag-cohort comparison (plan 057, research F7): split a trend by a tag's distinct values —
@@ -1008,14 +980,12 @@ fun Route.queryRoutes(store: BuildStore, verdicts: VerdictStore, tokens: TokenSt
         // Distinct tag keys + capped top-N values each (plan 057): populates the dashboard's
         // split-by-tag picker. Read-scope, tenant-scoped, days clamped like /trends.
         get("/tags") {
-            val project = call.authenticatedProject(tokens, TokenScope::allowsRead) ?: return@get
-            val projectKey = call.projectKeyParamOrBadRequest() ?: return@get
-            call.respondQuery {
+            call.respondProjectRead(tokens) { projectId, projectKey ->
                 store.tagKeys(
-                    project.id,
+                    projectId,
                     call.daysParam(),
                     System.currentTimeMillis(),
-                    projectKey.value,
+                    projectKey,
                 )
             }
         }
@@ -1355,6 +1325,19 @@ private suspend fun <T> ApplicationCall.runQuery(block: () -> T): QueryResult<T>
 
 private suspend inline fun <reified T : Any> ApplicationCall.respondQuery(noinline block: () -> T) {
     runQuery(block)?.let { respond(it.value) }
+}
+
+/**
+ * Answers a tenant-wide read: 401/403 (token, read scope) before 400 (`projectKey`) before the query,
+ * whose tenant comes only from the token. [query] never runs unauthenticated or unscoped.
+ */
+private suspend inline fun <reified T : Any> ApplicationCall.respondProjectRead(
+    tokens: TokenStore,
+    noinline query: (projectId: String, projectKey: String?) -> T,
+) {
+    val project = authenticatedProject(tokens, TokenScope::allowsRead) ?: return
+    val projectKey = projectKeyParamOrBadRequest() ?: return
+    respondQuery { query(project.id, projectKey.value) }
 }
 
 /** 401s and returns null when the bearer token is missing/unknown; no scope requirement (whoami). */
