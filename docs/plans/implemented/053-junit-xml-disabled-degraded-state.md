@@ -62,7 +62,7 @@ Modules: `buildhound-gradle-plugin`, `buildhound-commons` (additive schema), `bu
   ([TestResultLocations.kt](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestResultLocations.kt))
   gains `val junitXmlRequired: Boolean = true`. It already rides both the service-param map and the
   durable sidecar; `TestLocationSidecar.encodeLine`/`parseLine`
-  ([TestLocationSidecar.kt:55-72](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TestLocationSidecar.kt))
+  (TestLocationSidecar.kt:55-72)
   add the boolean (default `true` when a line omits it, so an older sidecar degrades safely). CC-hit
   replay and composite-build durability come for free — same mechanism plan 024 relies on.
 - **Flag-authoritative collection (finalizer).** `TestResultCollector.collect`
