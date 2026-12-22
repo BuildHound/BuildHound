@@ -220,6 +220,36 @@ class RollupRoutesTest {
     }
 
     @Test
+    fun `project reads check token, scope, projectKey in that order and stay tenant-scoped`() = testApplication {
+        val fx = fx(); appWith(fx)
+        seedRollupFixture(fx)
+        fx.stores.builds.save(
+            fx.project.id,
+            TestPayloads.build(
+                buildId = "r-3", startedAt = recent + 2000,
+                tasks = listOf(TestPayloads.task(":app:test", TaskOutcome.EXECUTED, 2000, type = "Test")),
+                changedModules = ChangedModulesInfo(base = ChangeDiffBase.LAST_BUILT_SHA, modules = listOf(":core")),
+            ),
+        )
+        fx.stores.tokens.ensureProjectWithToken("other", sha256Hex("other-token"), TokenScope.READ)
+        val badKey = "projectKey=${"x".repeat(257)}"
+        // path → a marker only pilot's own data can produce.
+        for ((path, marker) in listOf(
+            "/v1/rollups/task-duration" to "compileKotlin",
+            "/v1/rollups/negative-avoidance" to "KotlinCompile",
+            "/v1/rollups/change-blast-radius" to ":core",
+        )) {
+            assertEquals(HttpStatusCode.Unauthorized, client.get("$path?$badKey").status, path)
+            assertEquals(HttpStatusCode.Forbidden, get("$path?$badKey", token = "ingest-token").status, path)
+            assertEquals(HttpStatusCode.BadRequest, get("$path?$badKey").status, path)
+            assertTrue(get(path).bodyAsText().contains(marker), "$path shows the owner's data")
+            val foreign = get(path, token = "other-token")
+            assertEquals(HttpStatusCode.OK, foreign.status, path)
+            assertTrue(!foreign.bodyAsText().contains(marker), "$path leaks another tenant's data")
+        }
+    }
+
+    @Test
     fun `the days window is clamped`() = testApplication {
         val fx = fx(); appWith(fx)
         seedRollupFixture(fx)
