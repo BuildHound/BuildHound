@@ -1,7 +1,7 @@
 # https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 #
 # Weekly and grouped: every PR here runs the full CI matrix (about 90 runner-minutes), so one PR per
-# ecosystem replaces one per dependency. Security updates are not affected by the schedule.
+# ecosystem (plus one per Gradle major) replaces one per dependency. Security updates are not affected by the schedule.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -27,3 +27,6 @@ updates:
       - "/site"
     schedule:
       interval: "weekly"
+    groups:
+      images:
+        patterns: ["*"]

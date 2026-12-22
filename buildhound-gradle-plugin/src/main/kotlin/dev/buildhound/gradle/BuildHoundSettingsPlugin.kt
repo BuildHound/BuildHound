@@ -489,7 +489,7 @@ constructor(
             // here
             // to degrade). Under `.gradle` (not `build/`) so a same-invocation `clean` can't wipe
             // it (the
-            // plan-044 rationale, same as the identity salt / test-location sidecar).
+            // plan-044 rationale, same as the identity salt).
             installProjectEvaluationCollector(
                 settings.gradle,
                 File(settings.rootDir, ".gradle/buildhound/config-timings"),

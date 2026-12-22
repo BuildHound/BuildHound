@@ -2,6 +2,8 @@
 **/.gradle
 **/.kotlin
 **/build
+**/.env*
+**/local.properties
 # Not used by any image, and gigabytes on a machine that has built the samples.
 samples
 .claude
