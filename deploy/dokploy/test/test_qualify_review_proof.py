@@ -34,34 +34,29 @@ class QualifyReviewProofTest(unittest.TestCase):
         self.run_attempt = 2
         self.event_id = "987654"
 
-    def proof(self, *, legacy: bool):
+    def proof(self):
         image_digest = "sha256:" + "1" * 64
         site_digest = "sha256:" + "2" * 64
-        result = {
+        return {
             "schema": 1,
             "repository": self.repository,
             "pr": self.pr,
             "headSha": self.sha,
             "runId": self.run_id,
+            "runAttempt": self.run_attempt,
             "attemptId": f"{self.run_id}.{self.run_attempt}",
+            "reviewRequestEventId": self.event_id,
             "composeId": "compose_1",
             "deploymentId": "deployment_1",
+            "serverDigest": image_digest,
+            "siteDigest": site_digest,
             "serverImage": f"{self.registry}/buildhound-server@{image_digest}",
             "siteImage": f"{self.registry}/buildhound-site@{site_digest}",
         }
-        if not legacy:
-            result.update(
-                reviewRequestEventId=self.event_id,
-                runAttempt=self.run_attempt,
-                serverDigest=image_digest,
-                siteDigest=site_digest,
-            )
-        return result
 
-    def validate(self, *proofs, legacy: bool):
+    def validate(self, *proofs):
         command = [
             self.jq, "-e", "-s",
-            "--arg", "legacy_bootstrap", str(legacy).lower(),
             "--arg", "registry", self.registry,
             "--arg", "repository", self.repository,
             "--argjson", "pr", str(self.pr),
@@ -79,33 +74,40 @@ class QualifyReviewProofTest(unittest.TestCase):
             check=False,
         )
 
-    def test_embedded_validator_accepts_valid_legacy_and_modern_proofs(self):
-        for legacy in (True, False):
-            with self.subTest(legacy=legacy):
-                result = self.validate(self.proof(legacy=legacy), legacy=legacy)
-                self.assertEqual(result.returncode, 0, result.stderr)
+    def test_embedded_validator_accepts_a_valid_proof(self):
+        result = self.validate(self.proof())
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_embedded_validator_rejects_duplicate_and_tampered_proofs(self):
-        modern = self.proof(legacy=False)
-        duplicate = self.validate(modern, modern, legacy=False)
-        self.assertNotEqual(duplicate.returncode, 0, duplicate.stdout + duplicate.stderr)
+    def test_embedded_validator_rejects_a_missing_or_duplicate_proof(self):
+        for proofs in ((), (self.proof(), self.proof())):
+            with self.subTest(count=len(proofs)):
+                self.assertNotEqual(self.validate(*proofs).returncode, 0)
 
-        tampered = self.proof(legacy=False)
-        tampered["siteDigest"] = "sha256:" + "f" * 64
-        invalid = self.validate(tampered, legacy=False)
-        self.assertNotEqual(invalid.returncode, 0, invalid.stdout + invalid.stderr)
+    def test_embedded_validator_rejects_any_mismatched_field(self):
+        tampered = {
+            "schema": 2,
+            "repository": "someone/else",
+            "pr": self.pr + 1,
+            "headSha": "b" * 40,
+            "runId": "1",
+            "runAttempt": self.run_attempt + 1,
+            "attemptId": f"{self.run_id}.9",
+            "reviewRequestEventId": "1",
+            "serverDigest": "sha256:" + "f" * 64,
+            "siteDigest": "sha256:" + "f" * 64,
+            "serverImage": f"{self.registry}/other@sha256:" + "1" * 64,
+            "siteImage": f"{self.registry}/other@sha256:" + "2" * 64,
+        }
+        for field, value in tampered.items():
+            with self.subTest(field=field):
+                self.assertNotEqual(self.validate({**self.proof(), field: value}).returncode, 0)
 
-    def test_embedded_validator_rejects_cross_schema_modes(self):
-        for proof_legacy, validator_legacy in ((True, False), (False, True)):
-            with self.subTest(
-                proof_legacy=proof_legacy,
-                validator_legacy=validator_legacy,
-            ):
-                result = self.validate(
-                    self.proof(legacy=proof_legacy),
-                    legacy=validator_legacy,
-                )
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+    def test_embedded_validator_rejects_the_retired_legacy_shape(self):
+        # PR #38's proof predates these fields. Its one-off exception is gone (plan 112).
+        legacy = self.proof()
+        for field in ("reviewRequestEventId", "runAttempt", "serverDigest", "siteDigest"):
+            del legacy[field]
+        self.assertNotEqual(self.validate(legacy).returncode, 0)
 
 
 if __name__ == "__main__":

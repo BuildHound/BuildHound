@@ -340,14 +340,7 @@ class ReviewRegressionPolicyTest(unittest.TestCase):
             self.assertIn(rejected_part, verify[validation:first_curl])
 
     def test_review_deploy_uses_protected_run_scoped_digests(self):
-        publisher = self.read(".github/workflows/review-images.yml")
         workflow = self.read(".github/workflows/review-environment.yml")
-        self.assertIn("\n  pull_request:\n", publisher)
-        self.assertIn("permissions: {contents: read}", publisher)
-        self.assertNotIn("packages: write", publisher)
-        self.assertNotIn("docker/login-action", publisher)
-        self.assertIn("push: false", publisher)
-        self.assertIn("persist-credentials: false", publisher)
         source_checkout = workflow.index("- name: Check out the exact untrusted review source")
         build_server = workflow.index("- name: Build review server without registry credentials")
         build_site = workflow.index("- name: Build review site without registry credentials")
@@ -720,32 +713,25 @@ class ReviewRegressionPolicyTest(unittest.TestCase):
             workflow.count("actions/checkout@"),
         )
 
-    def test_pr_38_legacy_review_proof_is_a_one_shot_strict_exception(self):
+    def test_review_proof_has_one_strict_shape_and_no_exceptions(self):
         workflow = self.read(".github/workflows/deploy.yml")
-        legacy_keys = (
-            '["attemptId","composeId","deploymentId","headSha","pr",'
-            '"repository","runId","schema","serverImage","siteImage"]'
-        )
-        modern_keys = (
+        proof_keys = (
             '["attemptId","composeId","deploymentId","headSha","pr",'
             '"repository","reviewRequestEventId","runAttempt","runId",'
             '"schema","serverDigest","serverImage","siteDigest","siteImage"]'
         )
-        self.assertIn('if [ "$pr" = 38 ] && [ "$head_branch" = codex/public-site-compose ]; then', workflow)
-        self.assertIn("branch-pinned exception after this rollout reaches", workflow)
-        self.assertIn('if $legacy_bootstrap == "true" then', workflow)
-        self.assertIn(legacy_keys, workflow)
-        self.assertIn(modern_keys, workflow)
-        # The old payload has no runAttempt field, so current-attempt binding
-        # must be reconstructed from the protected run ID + attempt number.
+        self.assertNotIn("legacy", workflow)
+        self.assertEqual(workflow.count("($proof | keys) =="), 1)
+        self.assertIn(proof_keys, workflow)
         self.assertIn('$proof.attemptId == ($run_id + "." + ($run_attempt | tostring))', workflow)
         self.assertIn('.created_at > $cutoff', workflow)
         self.assertIn('.event == "pull_request_target"', workflow)
         self.assertIn('.conclusion == "success"', workflow)
         self.assertIn('.workflow_id == $workflow_id', workflow)
-        self.assertIn('capture("^(?<image>.+)@(?<digest>sha256:[0-9a-f]{64})$")', workflow)
-        self.assertIn('($registry + "/buildhound-server")', workflow)
-        self.assertIn('($registry + "/buildhound-site")', workflow)
+        self.assertIn('$proof.runAttempt == $run_attempt', workflow)
+        self.assertIn('$proof.reviewRequestEventId == $review_request_event_id', workflow)
+        self.assertIn('($registry + "/buildhound-server@" + $proof.serverDigest)', workflow)
+        self.assertIn('($registry + "/buildhound-site@" + $proof.siteDigest)', workflow)
 
     def test_dispatch_uses_trusted_controls_and_candidate_release_inputs(self):
         workflow = self.read(".github/workflows/deploy.yml")

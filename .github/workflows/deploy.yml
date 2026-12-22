@@ -65,13 +65,14 @@ jobs:
           count=0
           for attempt in 1 2 3 4 5; do
             if pulls=$(gh api "repos/${GITHUB_REPOSITORY}/commits/$GITHUB_SHA/pulls"); then
-              count=$(jq -er --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
-                [.[] | select(
+              qualifying=$(jq -c --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
+                .[] | select(
                   .merged_at != null and .merge_commit_sha == $sha and
                   .head.repo.full_name == $repository and .base.repo.full_name == $repository and
                   .base.ref == $base
-                )] | length
-              ' <<<"$pulls" 2>/dev/null || echo 0)
+                )
+              ' <<<"$pulls" 2>/dev/null) || qualifying=
+              count=$(grep -c . <<<"$qualifying" || true)
               [ "$count" -eq 1 ] && break
               reason="qualifying-PR count=$count (association may lag the merge)"
             else
@@ -89,27 +90,9 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          pr=$(jq -er --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
-            [.[] | select(
-              .merged_at != null and .merge_commit_sha == $sha and
-              .head.repo.full_name == $repository and .base.repo.full_name == $repository and
-              .base.ref == $base
-            )][0].number
-          ' <<<"$pulls")
-          head_sha=$(jq -er --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
-            [.[] | select(
-              .merged_at != null and .merge_commit_sha == $sha and
-              .head.repo.full_name == $repository and .base.repo.full_name == $repository and
-              .base.ref == $base
-            )][0].head.sha | select(type == "string" and test("^[0-9a-f]{40}$"))
-          ' <<<"$pulls")
-          head_branch=$(jq -er --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
-            [.[] | select(
-              .merged_at != null and .merge_commit_sha == $sha and
-              .head.repo.full_name == $repository and .base.repo.full_name == $repository and
-              .base.ref == $base
-            )][0].head.ref | select(type == "string" and length > 0)
-          ' <<<"$pulls")
+          pr=$(jq -er '.number' <<<"$qualifying")
+          head_sha=$(jq -er '.head.sha | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$qualifying")
+          head_branch=$(jq -er '.head.ref | select(type == "string" and length > 0)' <<<"$qualifying")
           if ! gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/labels" --jq '.[].name' | grep -Fx deploy-review; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -135,16 +118,6 @@ jobs:
           ' <<<"$events")
           review_cutoff=$(jq -er '.created_at' <<<"$review_request")
           review_request_event_id=$(jq -er '.id | tostring | select(test("^[1-9][0-9]*$"))' <<<"$review_request")
-
-          # Bootstrap compatibility only: PR #38 was opened before the
-          # schema-1 attestation gained digest and lifecycle fields. Remove
-          # this PR- and branch-pinned exception after this rollout reaches
-          # staging.
-          # No other legacy proof is accepted.
-          legacy_bootstrap=false
-          if [ "$pr" = 38 ] && [ "$head_branch" = codex/public-site-compose ]; then
-            legacy_bootstrap=true
-          fi
 
           # A label alone is insufficient: promotion consumes the newest
           # exact-context status on the merged PR's *head* commit, then
@@ -183,35 +156,22 @@ jobs:
           proof_file=$(find "$proof_dir" -type f -name review.json -print -quit)
           test -n "$proof_file"
           # review-proof-validator:start
-          jq -e -s --arg legacy_bootstrap "$legacy_bootstrap" --arg registry "$IMAGE_REGISTRY_PREFIX" --arg repository "$GITHUB_REPOSITORY" --argjson pr "$pr" \
+          jq -e -s --arg registry "$IMAGE_REGISTRY_PREFIX" --arg repository "$GITHUB_REPOSITORY" --argjson pr "$pr" \
             --arg sha "$head_sha" --arg run_id "$run_id" --argjson run_attempt "$run_attempt" \
             --arg review_request_event_id "$review_request_event_id" '
             (length == 1) and
             (.[0] as $proof |
             ($proof | type) == "object" and
-            (if $legacy_bootstrap == "true" then
-              ($proof | keys) == ["attemptId","composeId","deploymentId","headSha","pr","repository","runId","schema","serverImage","siteImage"] and
-              $proof.schema == 1 and $proof.repository == $repository and $proof.pr == $pr and
-              $proof.headSha == $sha and $proof.runId == $run_id and
-              $proof.attemptId == ($run_id + "." + ($run_attempt | tostring)) and
-              ($proof.composeId | type) == "string" and ($proof.composeId | test("^[A-Za-z0-9_-]{1,128}$")) and
-              ($proof.deploymentId | type) == "string" and ($proof.deploymentId | test("^[A-Za-z0-9_-]{1,128}$")) and
-              ($proof.serverImage | type) == "string" and
-              ($proof.serverImage | capture("^(?<image>.+)@(?<digest>sha256:[0-9a-f]{64})$").image == ($registry + "/buildhound-server")) and
-              ($proof.siteImage | type) == "string" and
-              ($proof.siteImage | capture("^(?<image>.+)@(?<digest>sha256:[0-9a-f]{64})$").image == ($registry + "/buildhound-site"))
-            else
-              ($proof | keys) == ["attemptId","composeId","deploymentId","headSha","pr","repository","reviewRequestEventId","runAttempt","runId","schema","serverDigest","serverImage","siteDigest","siteImage"] and
-              $proof.schema == 1 and $proof.repository == $repository and $proof.pr == $pr and
-              $proof.reviewRequestEventId == $review_request_event_id and
-              $proof.headSha == $sha and $proof.runId == $run_id and $proof.runAttempt == $run_attempt and
-              $proof.attemptId == ($run_id + "." + ($run_attempt | tostring)) and
-              ($proof.serverImage | type) == "string" and ($proof.siteImage | type) == "string" and
-              ($proof.serverDigest | type) == "string" and ($proof.serverDigest | test("^sha256:[0-9a-f]{64}$")) and
-              ($proof.siteDigest | type) == "string" and ($proof.siteDigest | test("^sha256:[0-9a-f]{64}$")) and
-              ($proof.serverImage == ($registry + "/buildhound-server@" + $proof.serverDigest)) and
-              ($proof.siteImage == ($registry + "/buildhound-site@" + $proof.siteDigest))
-            end))
+            ($proof | keys) == ["attemptId","composeId","deploymentId","headSha","pr","repository","reviewRequestEventId","runAttempt","runId","schema","serverDigest","serverImage","siteDigest","siteImage"] and
+            $proof.schema == 1 and $proof.repository == $repository and $proof.pr == $pr and
+            $proof.reviewRequestEventId == $review_request_event_id and
+            $proof.headSha == $sha and $proof.runId == $run_id and $proof.runAttempt == $run_attempt and
+            $proof.attemptId == ($run_id + "." + ($run_attempt | tostring)) and
+            ($proof.serverImage | type) == "string" and ($proof.siteImage | type) == "string" and
+            ($proof.serverDigest | type) == "string" and ($proof.serverDigest | test("^sha256:[0-9a-f]{64}$")) and
+            ($proof.siteDigest | type) == "string" and ($proof.siteDigest | test("^sha256:[0-9a-f]{64}$")) and
+            ($proof.serverImage == ($registry + "/buildhound-server@" + $proof.serverDigest)) and
+            ($proof.siteImage == ($registry + "/buildhound-site@" + $proof.siteDigest)))
           ' "$proof_file" >/dev/null
           # review-proof-validator:end
           echo "deploy=true" >> "$GITHUB_OUTPUT"
