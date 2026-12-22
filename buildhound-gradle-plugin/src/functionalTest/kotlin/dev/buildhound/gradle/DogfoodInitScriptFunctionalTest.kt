@@ -10,6 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
 
 /**
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.io.TempDir
  * from the already-published release-test-repository JAR — so the dev machine's real `~/.m2`
  * is never read nor required.
  */
+@Tag(TESTKIT_CC_TAG)
 class DogfoodInitScriptFunctionalTest {
 
     @field:TempDir

@@ -275,7 +275,11 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
     testClassesDirs = functionalTest.output.classesDirs
     classpath = functionalTest.runtimeClasspath
     // The isolated-projects suite is watched (non-blocking), run only by isolatedProjectsTest.
-    useJUnitPlatform { excludeTags("isolated-projects") }
+    // The CC-off run repeats only the classes that read the mode (TestKitCc.kt, plan 112).
+    useJUnitPlatform {
+        excludeTags("isolated-projects")
+        if (testkitCcMode == "off") includeTags("testkit-cc")
+    }
     systemProperty("buildhound.testkit.cc", testkitCcMode)
     systemProperty("buildhound.release-test-repository", releaseTestRepository.get().asFile.absolutePath)
     systemProperty("buildhound.release-version", version.toString())

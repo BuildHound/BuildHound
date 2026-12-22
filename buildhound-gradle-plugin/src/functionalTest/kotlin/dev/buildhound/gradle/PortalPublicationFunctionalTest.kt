@@ -11,9 +11,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
 import org.w3c.dom.Element
 
+@Tag(TESTKIT_CC_TAG)
 class PortalPublicationFunctionalTest {
 
     @field:TempDir
