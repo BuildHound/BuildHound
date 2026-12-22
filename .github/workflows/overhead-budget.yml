@@ -1,0 +1,86 @@
+name: Overhead budget
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  overhead-budget:
+    name: Plugin overhead budget (on demand)
+    # Dispatch-only (owner decision, 2026-08-11), from the Actions tab or:
+    #   gh workflow run overhead-budget.yml --ref <branch>
+    #
+    # Why: plan 106 repaired the harness (it had been inert — green in ~17 s without benchmarking
+    # anything), and the repaired job immediately went red for a KNOWN, disclosed reason: the
+    # process probe's per-JVM subprocess cost, plan 106 §7. It has been red on main ever since, on
+    # every PR, with no new information in it. A permanently-red watched check trains reviewers to
+    # ignore red, which costs more than the signal it was carrying. Parking it on demand keeps the
+    # harness alive and runnable while that cost is fixed, instead of deleting it or — worse —
+    # widening the caps to manufacture green.
+    #
+    # This does NOT retire the budget. `docs/architecture.md` §2 rule 14 stays binding and the caps
+    # in `OverheadBudget.DEFAULT` are unchanged; only the automatic enforcement point is parked.
+    # A RED RUN IS STILL UNINFORMATIVE ON ITS OWN — open the overhead-budget artifact and read
+    # overhead-table.md. Red covers a missing gradle-profiler (exit 3), a failed toggle self-test
+    # (exit 4), the timeout, and a genuinely new regression as well as the known breach; the table
+    # distinguishes them. Reference points for comparison: run 31337018812 (4m25s, finalizer
+    # 591.5 ms over a 150 ms cap) and run 31507194671 (finalizer 775.9 ms, configuration and
+    # per-task also breaching). Promotion to blocking cannot be assessed while the known breach is
+    # present — the criterion lives in docs/overhead-budget.md.
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    continue-on-error: true
+    # A real run is 160 fixture builds (5 scenarios × 16 × 2 variants) plus a cold Gradle
+    # distribution download per variant — the harness's own `--gradle-user-home` is outside
+    # setup-gradle's cache, so that cost is paid twice. Measured at ~7 min on a 10-core M-series;
+    # this ceiling is generous for 4 vCPU. Explicit because the job used to finish in 17 s without
+    # benchmarking anything (plan 106) and the platform default would let a hang run for 6 hours.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # 26 for the build toolchain, 21 LAST so it launches Gradle (matches `build`, plan 011).
+      - uses: ./.github/actions/setup-build
+        with:
+          java-version: |
+            26
+            21
+
+      # Version + SHA-256 pinned at authoring time (Maven Central is gradle-profiler's distribution;
+      # the GitHub release carries no zip). The checksum makes a re-pointed tag or swapped asset a
+      # loud failure, not a silent binary swap — a bump is a deliberate, reviewed change of both.
+      - name: Install gradle-profiler
+        # `shell: bash` for pipefail here too. The checksum check is currently the rightmost element
+        # of its pipeline, so `-e` alone would catch a mismatch — but that is a property of the
+        # current line order, not of the step, and this job already shipped one pipefail bug.
+        shell: bash
+        env:
+          PROFILER_VERSION: "0.24.0"
+          PROFILER_SHA256: "74f39882a444d6d5616d35b3e9197f7423cd252f63f339bd3e01f662573b319c"
+        run: |
+          curl -fsSL -o gradle-profiler.zip \
+            "https://repo1.maven.org/maven2/org/gradle/profiler/gradle-profiler/${PROFILER_VERSION}/gradle-profiler-${PROFILER_VERSION}.zip"
+          echo "${PROFILER_SHA256}  gradle-profiler.zip" | sha256sum -c -
+          unzip -q gradle-profiler.zip
+          echo "$PWD/gradle-profiler-${PROFILER_VERSION}/bin" >> "$GITHUB_PATH"
+
+      # `shell: bash` is load-bearing, not cosmetic (plan 106). The Actions DEFAULT shell is
+      # `/usr/bin/bash -e {0}` — no pipefail — so `harness | tee` would exit with tee's 0 and a
+      # broken benchmark would render as a green check (it did, for the job's whole lifetime).
+      # Naming bash explicitly maps the step to `bash --noprofile --norc -eo pipefail {0}`, so a
+      # budget breach (or a harness failure) propagates through the pipe.
+      - name: Run overhead harness
+        shell: bash
+        run: buildhound-ci-assets/overhead/run-overhead.sh | tee overhead-table.md
+
+      - name: Upload overhead table
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: overhead-budget
+          path: |
+            overhead-table.md
+            buildhound-ci-assets/overhead/build/on/benchmark.csv
+            buildhound-ci-assets/overhead/build/off/benchmark.csv
+          if-no-files-found: warn

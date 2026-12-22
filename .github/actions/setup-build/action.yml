@@ -1,0 +1,25 @@
+name: Set up Java and Gradle
+description: Installs the JDK(s) and the Gradle version this repository builds with. Check out first.
+
+inputs:
+  java-version:
+    description: JDK versions, one per line. The last one becomes JAVA_HOME and launches Gradle.
+    default: "26"
+  gradle-version:
+    description: Gradle version provided as `gradle`.
+    default: "9.7.0"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
+    # Caches the Gradle user home (dependencies, local build cache, provisioned JDKs). Written from
+    # every branch: the default main-only policy would leave long-lived feature branches cold.
+    - uses: gradle/actions/setup-gradle@v6.3.0
+      with:
+        gradle-version: ${{ inputs.gradle-version }}
+        cache-read-only: false
