@@ -84,23 +84,23 @@ change** — the wire payload is untouched, so golden/contract tests are unaffec
 - Token scopes are `ingest` / `read` / `all` only, gated by `authenticatedProject(tokens,
   scopeCheck)` per route — **no `admin` scope, no settings table**; `V1__core.sql` has only
   `projects` / `api_tokens` / `builds`
-  ([BuildStore.kt:63-70](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt),
-  [Routes.kt:157-176](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt),
-  [V1__core.sql](../../buildhound-server/src/main/resources/db/migration/V1__core.sql)).
+  ([BuildStore.kt:63-70](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt),
+  [Routes.kt:157-176](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt),
+  [V1__core.sql](../../../buildhound-server/src/main/resources/db/migration/V1__core.sql)).
 - **No retention, OpenAPI, MCP, or docs viewer exist anywhere** (grep-confirmed); retention is
   unbounded — plans 025 §2 and 026 §52 both defer "retention/admin UI" to *this* plan.
 - Dashboard is two embedded static assets under a strict CSP (`script-src 'self'`, style pinned
   by hash), token kept client-side in `sessionStorage`
-  ([DashboardRoutes.kt:20-67](../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt),
-  [dashboard.js:1-46](../../buildhound-server/src/main/resources/web/dashboard.js)). The Admin
+  ([DashboardRoutes.kt:20-67](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt),
+  [dashboard.js:1-46](../../../buildhound-server/src/main/resources/web/dashboard.js)). The Admin
   page reuses this exactly: an **admin** token in `sessionStorage`, writes via the
   Bearer-authenticated route, every payload string via `textContent`.
 - Dockerfile bases are **tag-pinned, not digest-pinned** (`eclipse-temurin:21-jdk-jammy` /
-  `21-jre-jammy`, [Dockerfile:10,33](../../buildhound-server/Dockerfile)); arch §4.4 requires
+  `21-jre-jammy`, [Dockerfile:10,33](../../../buildhound-server/Dockerfile)); arch §4.4 requires
   digest-pinning before release. The `server-image` CI job builds + health-smoke-tests but runs
-  **no scan and produces no SBOM** ([ci.yml:64-96](../../.github/workflows/ci.yml); arch §4.7
+  **no scan and produces no SBOM** ([ci.yml:64-96](../../../.github/workflows/ci.yml); arch §4.7
   lists SBOM/signing as planned). `deploy/compose.yaml` DB image is `latest-pg16`, tag-pinned
-  ([compose.yaml:49-50](../../deploy/compose.yaml)).
+  ([compose.yaml:49-50](../../../deploy/compose.yaml)).
 
 **Retention data model.** New migration `V<n>__project_settings.sql` (next free number at
 implementation time — 025/026/039 also add migrations; pick the next after whatever has merged):
@@ -131,21 +131,21 @@ instance-local state) is documented: run the sweep on one instance, or make it a
 guarded — recorded, single-instance pilot runs it unconditionally.
 
 **Admin scope + route.** `TokenScope.ADMIN` added with `allowsAdmin(scope) = scope == ADMIN ||
-scope == ALL` (mirrors the existing helpers, [BuildStore.kt:63-70](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)).
+scope == ALL` (mirrors the existing helpers, [BuildStore.kt:63-70](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)).
 Routes under `/v1/admin`, gated by `authenticatedProject(tokens, TokenScope::allowsAdmin)` and
 covered by the existing per-host + query rate-limiters
-([Application.kt:149-152](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)):
+([Application.kt:149-152](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)):
 - `GET /v1/admin/retention` → current `RetentionConfig`.
 - `PUT /v1/admin/retention` → validated upsert (400 on invalid windows).
 A `read` token must **not** reach these (403) — asserted by test.
 
 **Admin/Retention dashboard page (`#/admin`).** New route in `dashboard.js`
-([dashboard.js:257-274](../../buildhound-server/src/main/resources/web/dashboard.js)): a second
+([dashboard.js:257-274](../../../buildhound-server/src/main/resources/web/dashboard.js)): a second
 token bar labelled "Admin token" (separate `sessionStorage` key), a form reading/writing the two
 retention windows via the admin route, honest empty/validation states. Nav link in `index.html`
-([index.html:39-42](../../buildhound-server/src/main/resources/web/index.html)); the CSP style
+([index.html:39-42](../../../buildhound-server/src/main/resources/web/index.html)); the CSP style
 hash recomputes from served bytes so no CSP edit is needed
-([DashboardRoutes.kt:29-40](../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
+([DashboardRoutes.kt:29-40](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
 
 **OpenAPI + docs viewer.** `docs/api/openapi.yaml` is the source of truth, also embedded as a
 server resource. `GET /openapi.yaml` serves it (public, `Cache-Control: no-cache`); `GET /docs`
@@ -180,24 +180,24 @@ deferred to a real release pipeline (recorded).
 ## 4. Implementation steps
 
 1. **server** — add `TokenScope.ADMIN` + `allowsAdmin()`
-   ([BuildStore.kt:63-70](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt));
+   ([BuildStore.kt:63-70](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt));
    `RetentionConfig(rawDays, buildDays)` DTO (`@Serializable`, server-owned) with a `validated()`
    that clamps/orders the windows and returns the spec defaults on absence.
 2. **server** — `V<next>__project_settings.sql` migration (table above), or extend plan 025's
    settings table if merged (record which in the divergence note); `SettingsStore` interface +
    `InMemorySettingsStore` + `PostgresSettingsStore` (`retention` / `setRetention`, upsert with
    `ON CONFLICT (project_id) DO UPDATE`). Add it to `ServerStores`
-   ([Application.kt:22](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)).
+   ([Application.kt:22](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)).
 3. **server** — `adminRoutes(settings, tokens)`: `GET`/`PUT /v1/admin/retention`, admin-scope
    gated via `authenticatedProject(tokens, TokenScope::allowsAdmin)`, mounted inside the existing
    nested rate-limiters in `buildHoundModule`
-   ([Application.kt:144-153](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)),
+   ([Application.kt:144-153](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt)),
    storage outages → 503 via the `respondQuery`/`runQuery` pattern
-   ([Routes.kt:139-151](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)).
+   ([Routes.kt:139-151](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)).
 4. **server** — `RetentionSweeper`: `BuildStore.purgeOlderThan(projectId, buildCutoffMs,
    rawCutoffMs)` (per-project, batched `DELETE … LIMIT`, tenant-scoped) on both store impls; a
    daemon-thread scheduler started only in `main()`
-   ([Application.kt:56-63](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt))
+   ([Application.kt:56-63](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt))
    reading `BUILDHOUND_RETENTION_SWEEP_HOURS` (default 24, 0 disables), iterating every project's
    settings, catching + logging all errors. Log a one-line "retention sweep: purged N builds…"
    summary, and log "disabled" when 0 (distinguishable, like the rate-limit log).
@@ -208,7 +208,7 @@ deferred to a real release pipeline (recorded).
    `buildhound-server/src/main/resources/api/openapi.yaml` (build-time copy or committed twin).
 6. **server** — `GET /openapi.yaml` (serves the embedded spec) and `GET /docs` (zero-CDN viewer
    HTML that fetches + renders it) added to `dashboardRoutes` with the same CSP/nosniff headers
-   ([DashboardRoutes.kt:49-67](../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
+   ([DashboardRoutes.kt:49-67](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt)).
 7. **dashboard** — `#/admin` retention page + admin token bar in `dashboard.js`/`index.html`; nav
    link; extend `dashboard-smoke.js` for the render + a validation-rejection path.
 8. **buildhound-mcp** — new module + `settings.gradle.kts` include; `application` main exposing
@@ -217,10 +217,10 @@ deferred to a real release pipeline (recorded).
    with the hand-rolled fallback if needed. A `README.md` shows the agent client config. **Not**
    added to the server image or `deploy/compose.yaml`.
 9. **Dockerfile** — replace both `FROM` tags with digest-pinned refs (digests resolved at
-   implementation time); mirror on the compose DB image ([compose.yaml:49-50](../../deploy/compose.yaml)).
+   implementation time); mirror on the compose DB image ([compose.yaml:49-50](../../../deploy/compose.yaml)).
 10. **CI** — add a non-blocking `image-scan` job (`continue-on-error: true` or a separate
     workflow) after `server-image`: Trivy/Grype scan + Syft SBOM, uploaded as artifacts
-    ([ci.yml:64-96](../../.github/workflows/ci.yml)).
+    ([ci.yml:64-96](../../../.github/workflows/ci.yml)).
 11. **docs (self-host)** — write `docs/self-hosting.md`: compose quick-start, generic-OCI
     deployment + full env-var table, TimescaleDB sizing vs. retention windows, backup/restore,
     token provisioning (bootstrap vs. admin route), retention-config walkthrough, and the

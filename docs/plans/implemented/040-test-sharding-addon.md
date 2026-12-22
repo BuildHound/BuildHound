@@ -82,17 +82,17 @@ proprietary Develocity broker; research §1.1). v1 has **no** prepare task: each
 suites deterministically and calls one idempotent endpoint.
 
 **Addon module.** `buildhound-addon-test-sharding`, a settings plugin `TestShardingSettingsPlugin :
-Plugin<Settings>`, added to [settings.gradle.kts:29](../../settings.gradle.kts) after the core modules and
+Plugin<Settings>`, added to [settings.gradle.kts:29](../../../settings.gradle.kts) after the core modules and
 excluded from the aggregate `build` the same way core is. It follows the same CC discipline as
-[BuildHoundSettingsPlugin](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt):
+[BuildHoundSettingsPlugin](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt):
 composite guard (`settings.gradle.parent != null` ⇒ info + return, mirroring lines 38–41), then registers a
 `ShardPlanService : BuildService` whose params carry serializable config only.
 
 **Interface (env, CC-tracked).** Read via `settings.providers.environmentVariable(...)` (like the existing
-value-source wiring, [plugin lines 55–73](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)):
+value-source wiring, [plugin lines 55–73](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)):
 `BUILDHOUND_SHARD_INDEX` (1-based), `BUILDHOUND_SHARD_TOTAL`, optional `BUILDHOUND_SHARD_REFERENCE`. **No
 index present ⇒ addon fully inert** (Tuist got this right — the only case where doing nothing is correct).
-Default reference is `CiContext.runId` from the core CI SPI ([CiEnvironmentProvider.kt:22](../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProvider.kt))
+Default reference is `CiContext.runId` from the core CI SPI ([CiEnvironmentProvider.kt:22](../../../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProvider.kt))
 so it is already provider-normalized; falls back to `BUILDHOUND_SHARD_REFERENCE`.
 
 **Fetch + filter, at execution time.** Server url/token come from the same env the core reads (token env-only
@@ -101,12 +101,12 @@ list and applies `includeTestsMatching` per class + `isFailOnNoMatchingTests = f
 **inside the BuildService** (not at apply time) so no shard slice is baked into a CC entry and failures degrade
 per run — avoiding both Tuist CC defects (`Task.project` in an action; config-time HTTP) by construction. The
 client reuses the proven `java.net.http.HttpClient` shape from
-[PayloadUploader](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadUploader.kt)
+[PayloadUploader](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/PayloadUploader.kt)
 (bounded timeout, `Redirect.NEVER`, `Bearer` header, class-name-only failure logging, token never logged).
 Suite discovery walks each task's `testClassesDirs` (every `.class` without `$` → FQCN), sorted, as Tuist does.
 
 **Server plan capability.** New `ShardPlanStore` behind the persistence boundary (architecture §5), same
-tenant-from-token model as [ingest/query routes](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt:48).
+tenant-from-token model as [ingest/query routes](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt#L48).
 `POST /v1/addons/test-sharding/plan` body `{reference, total, suites:[classKey…]}` → response
 `{shardPlanId, index, classes:[classKey…]}`; auth reuses `authenticatedProject(tokens, allowsIngest)` (a CI
 token already holds ingest scope). **Idempotent**: the first caller for (project, reference, total) computes and
@@ -150,17 +150,17 @@ which are already in the schema.
    `extensions` map + registry existing.)
 3. **commons — golden pin.** `TestUnitKey`'s own golden/consistency test lives with plan 024's single definition;
    this plan does not add it. Add a golden `extensions`-populated payload file **alongside** the existing
-   [build-payload-v1.json](../../buildhound-commons/src/jvmTest/resources/golden/build-payload-v1.json) — never
+   [build-payload-v1.json](../../../buildhound-commons/src/jvmTest/resources/golden/build-payload-v1.json) — never
    edit it (architecture §3.2).
 4. **server — plan types, store, balancer.** Add `ShardPlanRequest`/`ShardPlanResponse`, a `ShardPlanStore`
-   (in-memory + Postgres impls behind the persistence boundary, [Auth.kt](../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)
+   (in-memory + Postgres impls behind the persistence boundary, [Auth.kt](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)
    pattern, memoized by (project_id, reference, total)), and a **pure** `lptPlan(suites, total, durations,
    medianFallback, floorMs=5000): List<List<classKey>>` (plain-unit-testable, no Ktor/DB).
 5. **server — timing query.** `ShardPlanStore` reads plan 024's per-class timing rows: p90 over 30d, CI-only,
    grouped by `TestUnitKey.of(module, classFqcn)` (step 1); computes median-of-known + 5 s floor as balancer inputs.
 6. **server — endpoint + migration.** `Route.testShardingRoutes(store, tokens)` mounting `POST
    /v1/addons/test-sharding/plan` under the same nested rate-limit + `allowsIngest` auth wrappers as ingest in
-   [Application.kt](../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt), registered in
+   [Application.kt](../../../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt), registered in
    `buildHoundModule`. Add `V{n}__shard_plans.sql` (new file, never edit V1/V2; claim the next free
    version integer at implementation time — plans 025/026/028/031/036/037/039/040 all add migrations, so
    merge order sets the numbering; renumber deterministically to the next free `V{n}`): `shard_plans` (project_id,
@@ -173,7 +173,7 @@ which are already in the schema.
    `doFirst` on each `Test` task applies `includeTestsMatching` + `isFailOnNoMatchingTests=false`, or falls back
    to run-all on any failure. Register a named provider into 039's `BuildHoundCollectorRegistry` emitting the
    `TestShardingExtension` block (step 2). No core-plugin dependency.
-9. **ci-assets — examples.** Extend [buildhound-gradle-steps.yml](../../buildhound-ci-assets/azure-pipelines/buildhound-gradle-steps.yml)
+9. **ci-assets — examples.** Extend [buildhound-gradle-steps.yml](../../../buildhound-ci-assets/azure-pipelines/buildhound-gradle-steps.yml)
    with a commented static-shard matrix (`strategy.matrix` over N indices → `BUILDHOUND_SHARD_INDEX`/`_TOTAL`),
    add a GHA `matrix` example + short README note. Azure has no dynamic matrix, so a static shard count is the
    natural v1. No new dependency: the JDK `HttpClient` is reused; if any coordinate is ever needed, add it only
@@ -197,7 +197,7 @@ Tuist's Gradle path got wrong."*
 - **server route/Testcontainers:** `POST /plan` idempotency (two callers, same reference/total ⇒ same plan);
   wrong scope ⇒ 403; missing token ⇒ 401; unknown reference with no timings ⇒ 5 s-floor round-robin (not an
   error); migration V3 applies. Reuse the existing
-  [PostgresStoresIntegrationTest](../../buildhound-server/src/test/kotlin/dev/buildhound/server/PostgresStoresIntegrationTest.kt)
+  [PostgresStoresIntegrationTest](../../../buildhound-server/src/test/kotlin/dev/buildhound/server/PostgresStoresIntegrationTest.kt)
   Testcontainers harness.
 - **addon TestKit `functionalTest`:** on a two-`Test`-task fixture with `BUILDHOUND_SHARD_INDEX/_TOTAL` set +
   a stub server, the shard runs only its assigned classes; **no index ⇒ addon inert** (all tests run,

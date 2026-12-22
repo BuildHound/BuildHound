@@ -15,7 +15,7 @@
   mapping, `ps -o rss=`, `jinfo -flags`, GC/heap math traps),
   [comparison-to-spec §2.2 / §4.1](../../research/comparison-to-spec.md) (measurement math).
 - Precedent: bounded subprocess exec ([plan 015](015-vcs-exec-timeout.md), architecture §2
-  rule 11, [`GitExec`](../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/GitExec.kt)).
+  rule 11, [`GitExec`](../../../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/GitExec.kt)).
 
 ## 2. Scope
 
