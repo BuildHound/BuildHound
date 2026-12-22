@@ -143,7 +143,7 @@ class QualifyGateTest(unittest.TestCase):
             "fork": [pull(head=fork)],
             "unmerged": [pull(merged_at=None)],
             "other merge commit": [pull(merge_commit_sha="d" * 40)],
-            "object": pull(),
+            "object": {"a": pull()},
             "empty": "",
             "truncated": one[:-1],
             "trailing garbage": one + "x",
