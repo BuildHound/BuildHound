@@ -97,10 +97,24 @@ class QualifyReviewProofTest(unittest.TestCase):
             "siteDigest": "sha256:" + "f" * 64,
             "serverImage": f"{self.registry}/other@sha256:" + "1" * 64,
             "siteImage": f"{self.registry}/other@sha256:" + "2" * 64,
+            "composeId": None,
+            "deploymentId": [],
+            "unknown": "extra",
         }
         for field, value in tampered.items():
             with self.subTest(field=field):
                 self.assertNotEqual(self.validate({**self.proof(), field: value}).returncode, 0)
+
+    def test_embedded_validator_rejects_a_malformed_digest_that_matches_its_image(self):
+        for image in ("server", "site"):
+            for digest in ("latest", "sha256:" + "1" * 63, "sha256:" + "1" * 64 + "\n"):
+                with self.subTest(image=image, digest=digest):
+                    proof = {
+                        **self.proof(),
+                        f"{image}Digest": digest,
+                        f"{image}Image": f"{self.registry}/buildhound-{image}@{digest}",
+                    }
+                    self.assertNotEqual(self.validate(proof).returncode, 0)
 
     def test_embedded_validator_rejects_the_retired_legacy_shape(self):
         # PR #38's proof predates these fields. Its one-off exception is gone (plan 112).

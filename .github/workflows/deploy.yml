@@ -65,14 +65,15 @@ jobs:
           count=0
           for attempt in 1 2 3 4 5; do
             if pulls=$(gh api "repos/${GITHUB_REPOSITORY}/commits/$GITHUB_SHA/pulls"); then
-              qualifying=$(jq -c --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
-                .[] | select(
+              # Exactly one JSON array, or nothing qualifies.
+              qualifying=$(jq -ces --arg repository "$GITHUB_REPOSITORY" --arg base "$DEFAULT_BRANCH" --arg sha "$GITHUB_SHA" '
+                select(length == 1 and (.[0] | type) == "array") | .[0] | map(select(
                   .merged_at != null and .merge_commit_sha == $sha and
                   .head.repo.full_name == $repository and .base.repo.full_name == $repository and
                   .base.ref == $base
-                )
-              ' <<<"$pulls" 2>/dev/null) || qualifying=
-              count=$(grep -c . <<<"$qualifying" || true)
+                ))
+              ' <<<"$pulls" 2>/dev/null) || qualifying='[]'
+              count=$(jq length <<<"$qualifying")
               [ "$count" -eq 1 ] && break
               reason="qualifying-PR count=$count (association may lag the merge)"
             else
@@ -90,10 +91,12 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          pr=$(jq -er '.number' <<<"$qualifying")
-          head_sha=$(jq -er '.head.sha | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$qualifying")
-          head_branch=$(jq -er '.head.ref | select(type == "string" and length > 0)' <<<"$qualifying")
-          if ! gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/labels" --jq '.[].name' | grep -Fx deploy-review; then
+          pr=$(jq -er '.[0].number' <<<"$qualifying")
+          head_sha=$(jq -er '.[0].head.sha | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$qualifying")
+          head_branch=$(jq -er '.[0].head.ref | select(type == "string" and length > 0)' <<<"$qualifying")
+          # Assigned first: this shell has no pipefail, so a pipe would hide a failed gh.
+          labels=$(gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/labels" --jq '.[].name')
+          if ! grep -Fx deploy-review <<<"$labels"; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -167,9 +170,11 @@ jobs:
             $proof.reviewRequestEventId == $review_request_event_id and
             $proof.headSha == $sha and $proof.runId == $run_id and $proof.runAttempt == $run_attempt and
             $proof.attemptId == ($run_id + "." + ($run_attempt | tostring)) and
+            ($proof.composeId | type) == "string" and ($proof.composeId | test("^[A-Za-z0-9_-]{1,128}\\z")) and
+            ($proof.deploymentId | type) == "string" and ($proof.deploymentId | test("^[A-Za-z0-9_-]{1,128}\\z")) and
             ($proof.serverImage | type) == "string" and ($proof.siteImage | type) == "string" and
-            ($proof.serverDigest | type) == "string" and ($proof.serverDigest | test("^sha256:[0-9a-f]{64}$")) and
-            ($proof.siteDigest | type) == "string" and ($proof.siteDigest | test("^sha256:[0-9a-f]{64}$")) and
+            ($proof.serverDigest | type) == "string" and ($proof.serverDigest | test("^sha256:[0-9a-f]{64}\\z")) and
+            ($proof.siteDigest | type) == "string" and ($proof.siteDigest | test("^sha256:[0-9a-f]{64}\\z")) and
             ($proof.serverImage == ($registry + "/buildhound-server@" + $proof.serverDigest)) and
             ($proof.siteImage == ($registry + "/buildhound-site@" + $proof.siteDigest)))
           ' "$proof_file" >/dev/null
