@@ -6,6 +6,7 @@ import dev.buildhound.commons.payload.BuildPayload
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
@@ -167,6 +168,7 @@ class CompositeBuildTestCollectionFunctionalTest {
         val reuse = runner("test", "--configuration-cache").buildAndFail()
         assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
         val reusedPayload = readPayload()
+        assertNotEquals(stored.buildId, reusedPayload.buildId, "the reuse run must write its own payload")
         assertTrue(reusedPayload.tests.single().classes.isNotEmpty(), "populated again on the reuse run")
         // Plan 056: the Flow-action parameter is baked into the CC entry at store time and replays
         // on the hit (the same argument plan 046 validated for the toolchain channel) — proving the

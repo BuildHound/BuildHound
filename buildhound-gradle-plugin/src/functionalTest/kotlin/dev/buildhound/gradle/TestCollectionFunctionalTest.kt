@@ -6,6 +6,7 @@ import dev.buildhound.commons.payload.BuildPayload
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
@@ -108,11 +109,14 @@ class TestCollectionFunctionalTest {
         setUpJavaJunitProject()
 
         runner("test").buildAndFail()
-        assertTrue(readPayload().tests.isNotEmpty(), "populated on the store run")
+        val stored = readPayload()
+        assertTrue(stored.tests.isNotEmpty(), "populated on the store run")
 
         val reuse = runner("test").buildAndFail()
         assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
-        assertTrue(readPayload().tests.single().classes.isNotEmpty(), "populated again on the reuse run")
+        val reused = readPayload()
+        assertNotEquals(stored.buildId, reused.buildId, "the reuse run must write its own payload")
+        assertTrue(reused.tests.single().classes.isNotEmpty(), "populated again on the reuse run")
     }
 
     @Test
