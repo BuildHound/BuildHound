@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
+import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.io.TempDir
 
 /**
@@ -112,6 +113,47 @@ class TestCollectionFunctionalTest {
         val reuse = runner("test").buildAndFail()
         assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
         assertTrue(readPayload().tests.single().classes.isNotEmpty(), "populated again on the reuse run")
+    }
+
+    @Test
+    fun `test results survive reuse of an entry after an unrelated task stored another entry`() {
+        setUpJavaJunitProject()
+        File(projectDir, "build.gradle.kts").appendText(
+            "\ntasks.register(\"hello\") { doLast { println(\"hello\") } }\n",
+        )
+
+        // The failing case keeps :test out of date, so it executes again on the hit without
+        // --rerun-tasks.
+        assertTestResultsSurviveInterveningBuild("hello")
+    }
+
+    @Test
+    fun `test results survive reuse of an entry after another test task stored another entry`() {
+        setUpJavaJunitProject()
+        // No sources, so :otherTest runs nothing; it only contributes a location of its own.
+        File(projectDir, "build.gradle.kts").appendText("\ntasks.register<Test>(\"otherTest\")\n")
+
+        assertTestResultsSurviveInterveningBuild("otherTest")
+    }
+
+    /**
+     * Locations must belong to the configuration-cache entry being reused, not to whichever build was
+     * configured last: `test` (stored), [interveningTask] (a second entry stored), `test` (reused).
+     */
+    private fun assertTestResultsSurviveInterveningBuild(interveningTask: String) {
+        runner("test").buildAndFail()
+        assertTrue(readPayload().tests.isNotEmpty(), "populated on the store run")
+
+        val intervening = runner(interveningTask).build()
+        assertTrue(intervening.output.contains("Configuration cache entry stored"), intervening.output)
+        assertTrue(readPayload().tests.isEmpty(), "the intervening build ran no tests")
+
+        val reuse = runner("test").buildAndFail()
+        assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
+        assertEquals(TaskOutcome.FAILED, reuse.task(":test")?.outcome, "the test task must execute on the hit")
+        val testTask = readPayload().tests.single()
+        assertEquals(":test", testTask.taskPath)
+        assertTrue(testTask.classes.isNotEmpty(), "populated again on the reuse run")
     }
 
     @Test

@@ -10,7 +10,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import org.gradle.api.logging.Logging
-import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
@@ -46,22 +45,15 @@ data class MarkerContext(
  * Registered from settings via `BuildEventsListenerRegistry.onTaskCompletion`, which is
  * configuration-cache safe and replays on cache hits.
  *
- * [Params.testResultLocations] carries the JUnit XML output directory of each `Test` task (path →
- * dir/module, plan 024) — the shared home for per-task config-time data still read on this service's
- * own params. The task `type`/`cacheable`/`nonCacheableReason` dictionary (plan 016) used to live
- * here too (`Params.taskMetadata`), joined per event in [onFinish]; it moved to a finalizer-only
- * Flow-action parameter (`TelemetryFinalizerAction.Parameters.taskMetadata`, plan 056) because this
- * service's params are the ones a composite build's included-build task-finish events freeze
- * *before* the root's `whenReady` fills the mailbox (plan 044) — a hazard a Flow-action param
- * (resolved after configuration) does not share. Each remaining provider here is replayed verbatim
- * on a config-cache hit, so the data survives when the `whenReady` callback that built it never runs.
+ * Config-time data the finalizer alone reads must not travel on this service's params: in a composite
+ * build, included-build task-finish events instantiate the service and freeze its params *before* the
+ * root's `whenReady` fills the mailboxes (plan 044). The task type/cacheable dictionary (plan 056) and
+ * the test-result locations (plan 024) therefore ride [TelemetryFinalizerAction.Parameters], which
+ * resolve after configuration. [Params.markerContext] stays here because [onFinish] itself needs it.
  */
 abstract class TaskEventCollector : BuildService<TaskEventCollector.Params>, OperationCompletionListener {
 
     interface Params : BuildServiceParameters {
-        /** Test-task path → JUnit XML output location (plan 024); empty under isolated projects. */
-        val testResultLocations: MapProperty<String, TestResultLocations>
-
         /** Start-marker context (plan 033); absent → no marker (build disabled). Optional. */
         val markerContext: Property<MarkerContext>
     }
@@ -129,13 +121,6 @@ abstract class TaskEventCollector : BuildService<TaskEventCollector.Params>, Ope
     }
 
     fun snapshot(): List<TaskExecution> = tasks.toList()
-
-    /**
-     * Test-task JUnit XML locations captured at configuration time (plan 024). Consumed once in
-     * the finalizer (not per task-finish event), so it is read directly from the parameter rather
-     * than cached. Empty under isolated projects or when test collection is off.
-     */
-    fun snapshotLocations(): Map<String, TestResultLocations> = parameters.testResultLocations.getOrElse(emptyMap())
 
     private fun org.gradle.tooling.events.OperationResult.toOutcome(): TaskOutcome = when (this) {
         is TaskSuccessResult -> when {

@@ -88,6 +88,14 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
          */
         @get:Input val taskMetadata: MapProperty<String, TaskMetadata>
 
+        /**
+         * Test-task path → JUnit XML output location (plan 024), on the same after-configuration
+         * Flow-action channel as [taskMetadata]: immune to the composite-build service-param freeze
+         * (plan 044), and baked into each CC entry so a hit replays that entry's own locations.
+         * Empty under isolated projects or when test collection is off.
+         */
+        @get:Input val testResultLocations: MapProperty<String, TestResultLocations>
+
         @get:Input @get:Optional val fingerprints: Property<CollectedFingerprints>
 
         @get:Input val buildFailed: Property<Boolean>
@@ -373,24 +381,15 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
                 }
 
             // Test results (plan 024): parse each executed Test task's JUnit XML. Locations are
-            // captured at config time and delivered here via the sidecar file (plan 044), with the
-            // collector service param as the classpath-path fallback (see below). The widened
+            // captured at config time and delivered as a finalizer parameter. The widened
             // TestCollectionResult (plan 053, research F3) also carries the flag-authoritative
             // degraded state for tasks whose JUnit XML was disabled — mutually exclusive per task
             // with an entry in `results`, only reachable inside this same testsCollect guard so
             // `collect = false` never produces a note.
             val testCollection =
                 if (parameters.testsCollect.getOrElse(true)) {
-                    // Prefer the durable sidecar (plan 044): the service param is frozen empty in a
-                    // composite build (included-build task events instantiate the collector before
-                    // whenReady). Fall back to the param on the classpath path / if the file is
-                    // absent.
-                    val locations =
-                        parameters.rootDir.orNull
-                            ?.let { TestLocationSidecar.read(File(it)) }
-                            ?.takeIf { it.isNotEmpty() } ?: collector.snapshotLocations()
                     TestResultCollector.collect(
-                        locations = locations,
+                        locations = parameters.testResultLocations.getOrElse(emptyMap()),
                         taskOutcomes = tasks.associate { it.path to it.outcome },
                         warn = { logger.warn(it) },
                         failInjection = parameters.failTestCollection.getOrElse(false),

@@ -158,7 +158,7 @@ class ToolchainFunctionalTest {
 
     @Test
     fun `detected toolchain survives a composite build with configuration cache off`() {
-        // Parity with main's TestLocationSidecar coverage: the composite freeze is independent of the
+        // Parity with the composite test-location coverage: the composite freeze is independent of the
         // configuration cache (it is service-instantiation timing), so the finalizer-param channel must
         // also carry the toolchain with CC disabled — no store/replay involved.
         setUpCompositeFixture()

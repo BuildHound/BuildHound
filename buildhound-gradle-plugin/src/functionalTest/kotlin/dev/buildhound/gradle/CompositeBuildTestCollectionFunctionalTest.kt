@@ -16,8 +16,8 @@ import org.junit.jupiter.api.io.TempDir
  * by an included build's task events (here a `build-logic` convention plugin the root applies, exactly
  * as the nowinandroid dev harness is structured) *before* the root's `taskGraph.whenReady` fills the
  * plan-016/024 mailbox — freezing the service param empty, so test telemetry was silently dropped
- * (`tests: []`). The durable sidecar file (`TestLocationSidecar`) is the fix; without it these tests
- * fail on `main`.
+ * (`tests: []`). The locations therefore ride a finalizer Flow-action parameter, which resolves after
+ * configuration.
  *
  * Also the regression gate for plan 056 (closes plan 045): the *same* composite freeze left every
  * `tasks[].type`/`cacheable` null and `derived.cacheableHitRate` null, because the type/cacheable
@@ -156,15 +156,14 @@ class CompositeBuildTestCollectionFunctionalTest {
         val stored = readPayload()
         assertTrue(stored.tests.isNotEmpty(), "populated on the store run")
         // Plan 056 (closes plan 045): the dictionary join now rides the finalizer's Flow-action
-        // parameter, so it is populated on the store run exactly like the sidecar-delivered test
-        // locations above.
+        // parameter, so it is populated on the store run exactly like the test locations above.
         val storedCompileJava = stored.tasks.single { it.path == ":compileJava" }
         assertNotNull(storedCompileJava.type, "task type must be captured on the store run (plan 056)")
         assertNotNull(storedCompileJava.cacheable, "cacheable must be captured on the store run (plan 056)")
         assertNotNull(stored.derived?.cacheableHitRate, "cacheableHitRate must be non-null on the store run")
 
-        // Reuse run: whenReady never fires, so the mailbox holder is empty — the .gradle sidecar
-        // persisted from the store run is what keeps the tests present (the CC-hit gap).
+        // Reuse run: whenReady never fires, so the mailbox holder is empty — the locations
+        // replay from the CC entry through the finalizer parameter.
         val reuse = runner("test", "--configuration-cache").buildAndFail()
         assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
         val reusedPayload = readPayload()
@@ -176,5 +175,15 @@ class CompositeBuildTestCollectionFunctionalTest {
         assertNotNull(reusedCompileJava.type, "task type must replay from the CC entry on reuse (plan 056)")
         assertNotNull(reusedCompileJava.cacheable, "cacheable must replay from the CC entry on reuse (plan 056)")
         assertNotNull(reusedPayload.derived?.cacheableHitRate, "cacheableHitRate must be non-null on the reuse run")
+    }
+
+    @Test
+    fun `composite test telemetry is captured with configuration cache off`() {
+        // The service-param freeze is instantiation timing, independent of the configuration cache.
+        setUpComposite()
+
+        runner("test", "--no-configuration-cache").buildAndFail()
+
+        assertTrue(readPayload().tests.single().classes.isNotEmpty(), "populated without a cache entry")
     }
 }

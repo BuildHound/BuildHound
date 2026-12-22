@@ -100,7 +100,8 @@ constructor(
         // channel plan 046 validated for the toolchain mailbox below.
         val taskMetadataHolder = AtomicReference<Map<String, TaskMetadata>>(emptyMap())
         // Sibling mailbox for the Test-task JUnit XML locations (plan 024), filled by the same
-        // `whenReady` callback and replayed from the CC entry on a hit (discovery spike §4a).
+        // `whenReady` callback and delivered on the same Flow-action channel, so each CC entry
+        // replays its own locations on a hit.
         val testLocationsHolder = AtomicReference<Map<String, TestResultLocations>>(emptyMap())
         // Sibling mailbox for the detected AGP/KGP/KSP/Spring-Boot versions (plan 046, plan 072),
         // filled by the same `whenReady` callback and replayed from the CC entry on a hit.
@@ -185,9 +186,6 @@ constructor(
                 TaskEventCollector.SERVICE_NAME,
                 TaskEventCollector::class.java,
             ) { spec ->
-                spec.parameters.testResultLocations.set(
-                    settings.providers.provider { testLocationsHolder.get() }
-                )
                 // Start-marker context (plan 033): only CC-stable fields (no ci/vcs value source —
                 // a
                 // service param bakes and replays stale on a hit). Null when telemetry is off → no
@@ -263,30 +261,12 @@ constructor(
                     // only; the decision to treat a task as a Test task is the type-free
                     // introspection.
                     if (collectTests.getOrElse(true)) {
-                        val locations =
+                        testLocationsHolder.set(
                             graph.allTasks
                                 .filter { TestTaskIntrospection.isTestTask(it.javaClass) }
                                 .mapNotNull { task -> testLocationOf(task) }
                                 .toMap()
-                        testLocationsHolder.set(locations)
-                        // Durable channel (plan 044): in a composite build the collector service is
-                        // instantiated by included-build task events *before* this callback runs,
-                        // freezing
-                        // its params empty — so the finalizer reads these locations from the
-                        // sidecar file
-                        // instead. Under .gradle (like the salt) so it survives `clean` and tracks
-                        // the CC
-                        // entry. The holder/param above stays as the classpath-path fallback. The
-                        // write
-                        // respects the master switch (spec §3.4) — a disabled build must touch
-                        // nothing on
-                        // disk, parity with the salt/start-marker.
-                        if (
-                            extension.enabled.get() &&
-                                extension.mode.get() != TelemetryMode.DISABLED
-                        ) {
-                            TestLocationSidecar.write(settings.rootDir, locations)
-                        }
+                        )
                     }
                 }
             }
@@ -699,6 +679,10 @@ constructor(
             // included-build task events freeze empty before `whenReady` runs (plan 044).
             spec.parameters.taskMetadata.set(
                 settings.providers.provider { taskMetadataHolder.get() }
+            )
+            // Test-task JUnit XML locations (plan 024): same channel, same reason.
+            spec.parameters.testResultLocations.set(
+                settings.providers.provider { testLocationsHolder.get() }
             )
             spec.parameters.fingerprints.set(fingerprints)
             spec.parameters.buildFailed.set(
