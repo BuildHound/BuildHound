@@ -54,11 +54,6 @@ stay, because `review-environment.yml` looks both up by name.
 13. Server: one helper for the four copies of the window-payload query, and one route helper for
     the repeated rollup routes. The helper enforces read scope and tenant.
 
-### Clutter
-
-14. Remove tracked files with no consumer: finished handoff documents and unused upstream files
-    in the `nowinandroid` sample.
-
 ## Out of scope, and why
 
 - **Deduplicating `deploy-staging` / `deploy-production`, and the `deploy/dokploy` client.** Real
@@ -68,6 +63,8 @@ stay, because `review-environment.yml` looks both up by name.
   several CI runs to show it does not add flakiness.
 - **Reconciler schedule.** GitHub starts it a handful of times a day, not every 15 minutes, so
   slowing it saves nothing and it is the security cleanup.
+- **Tracked files with no consumer** (finished handoff documents, a 26 MB design PDF and other
+  upstream leftovers in the `nowinandroid` sample). Left for the owner to confirm.
 - **Splitting large files.** Moves code without removing any.
 - **Enabling detekt on `buildhound-commons`,** where it currently has no sources. Separate change.
 
@@ -77,6 +74,6 @@ stay, because `review-environment.yml` looks both up by name.
 2. The Portal publication digest is unchanged by the Gradle step, or every difference is explained.
 3. The server image builds and passes the CI smoke test; the `springboot-legacy` sample builds.
 4. Every step of `dokploy-policy.yml` passes on Linux, and `actionlint` is clean.
-5. A composite build and a configuration-cache hit still report `tests[]`, including when an
-   unrelated task stored a cache entry in between.
+5. A composite build and a configuration-cache hit still report `tests[]`, including when
+   another `Test` task stored a cache entry in between (the old shared file lost them).
 6. Code and security reviews by two models, each checking the findings only the other reported.

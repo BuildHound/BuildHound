@@ -146,7 +146,10 @@ These are the rules every plugin change is reviewed against:
    the daemon-locked-GUH `@TempDir` failures were fixed; `@DisabledOnOs(WINDOWS)` gaps for the
    hung-git/GitExec POSIX fixtures remain, plan 015). The config-cache axis is
    one **blocking** `functional-cc-off` leg (`-Pbuildhound.testkit.cc=off` flips inner-build
-   CC via the `testkitCcFlag`/`runnerExplicit` seam) — not a full OS×Gradle×CC cross-product,
+   CC via the `testkitCcFlag`/`runnerExplicit` seam). It runs only the classes tagged
+   `testkit-cc`, the ones that read that flag; the rest pin their own CC flags and would repeat
+   the `build` job (plan 112). `testkitCcFlag()` fails for an untagged caller, so a class cannot
+   drop out of this leg unnoticed. It is not a full OS×Gradle×CC cross-product,
    because CC-off failure modes don't vary by OS or floor. **Isolated projects** runs as a
    **watched** (`continue-on-error`) `isolatedProjectsTest` job over the `@Tag("isolated-projects")`
    suite; the default `functionalTest` excludes that tag. Watched jobs are reviewed each
@@ -206,7 +209,7 @@ These are the rules every plugin change is reviewed against:
     (never at execution), so capturing `Settings`/`Gradle` in the closure is CC-safe,
     and on a config-cache hit it does not run — the data must instead ride into
     execution as a **build-service/Flow parameter** finalized after configuration, so it
-    replays from the CC entry (`TaskEventCollector.Params.testResultLocations`, plan 024;
+    replays from the CC entry (`TelemetryFinalizerAction.Parameters.testResultLocations`, plan 024;
     Talaiot precedent). Touching `taskGraph.allTasks` is an isolated-projects violation,
     so gate it behind `BuildFeatures.isolatedProjects.active` and degrade to empty; the
     whole walk is wrapped so a defect warns rather than fails (rule 3). Reflection over
@@ -217,7 +220,7 @@ These are the rules every plugin change is reviewed against:
     build's task-finish events instantiate the collector service (freezing its params) *before*
     the root `taskGraph.whenReady` fills the mailbox, so the param captures empty. Config-time
     data a **finalizer** needs (not the hot `onFinish` path) must therefore be delivered by a channel
-    that resolves *after* configuration. Two such channels, by delivery path:
+    that resolves *after* configuration. Two such channels:
     - **Flow-action (`flowScope.always`) parameter — preferred when the finalizer is the sole reader.**
       A Flow-action param is *not* instantiated by task events (only the collector service is), so it
       is resolved when the finalizer is prepared, after configuration — it carries config-time data
@@ -226,19 +229,17 @@ These are the rules every plugin change is reviewed against:
       (`TelemetryFinalizerAction.Parameters.toolchain`, plan 046; validated on the nowinandroid
       composite harness — CC store, hit, and off; `TelemetryFinalizerAction.Parameters.taskMetadata`,
       plan 056, the same channel for the task type/cacheable dictionary).
-    - **Durable sidecar file under `.gradle/buildhound/`** (survives `clean`, lifecycle tracks the CC
-      entry), read by the finalizer with the service param as fallback — the right tool only when the
-      data is *already* delivered via the frozen collector-service param and re-plumbing it onto a
-      Flow param would be invasive. First consumer: `TestLocationSidecar` for Test-task JUnit XML dirs
-      (plan 024).
+    - **Sidecar file under `.gradle/buildhound/`** — only for data produced where no mailbox can
+      reach, such as the per-project timings two isolated actions cannot share (plan 052). A file is
+      shared by every CC entry of the checkout, so it must not hold what belongs to one entry:
+      test locations did (plan 044), and a hit on `test` lost `tests[]` after another `Test` task
+      had overwritten the file. They use the Flow-action channel since plan 112.
 
     The `type`/`cacheable` dictionary **was** read on `onFinish` (the hot path) and stuck on the
     frozen-param path, tracked as a composite-build gap in plan 045 — **closed by plan 056**: the
     join moved off `onFinish` entirely (the collector now records raw `TaskExecution`s with null
     type/cacheable/reason) into the finalizer, its sole remaining reader, via the Flow-action
-    channel above. This also collapses the classpath and composite delivery paths onto one
-    mechanism — the plan-044 sidecar stays scoped to test locations, the one case still stuck on
-    the frozen service param.
+    channel above. The classpath and composite delivery paths therefore share one mechanism.
 
 13. **Isolated-projects degradation contract (binding, plan 021).** Any collector whose
     data needs configuration-time cross-project state must: (a) detect IP via the public
@@ -256,7 +257,7 @@ These are the rules every plugin change is reviewed against:
 14. **The plugin has a measured overhead budget (binding, plan 034).** "Never fail the build"
     (rule 3) is necessary but not sufficient — "never slow the build noticeably" is the adoption
     bar. A stated, calibrated budget across four axes (configuration / per-task / finalizer /
-    upload) is enforced by the `overhead-budget` CI job: gradle-profiler drives a synthetic fixture
+    upload) is enforced by the `overhead-budget` workflow: gradle-profiler drives a synthetic fixture
     with the plugin toggled on/off, and `OverheadCalculator` (`buildhound-commons`, the one
     unit-tested place "breach" is defined) turns the two `benchmark.csv` outputs into a per-axis
     pass/fail. Each cap is the *looser* of an absolute floor or a percentage, and a percentage
@@ -294,9 +295,13 @@ These are the rules every plugin change is reviewed against:
    source sets from day one (`commonMain`/`jvmMain`).
 4. **Single version catalog** (`gradle/libs.versions.toml`) governs every version in the
    repo. No hardcoded versions in build scripts.
-5. **Planned:** convention plugins in an included `build-logic` once module count or
-   config duplication grows (currently three small modules; duplication is acceptable and
-   explicit).
+5. **Shared build configuration lives in the included build `buildhound-build-logic`** (plan 112):
+   `buildhound.kotlin-jvm` (server, MCP), `buildhound.gradle-embedded` (code that runs inside the
+   consumer's Gradle: Kotlin API 2.0, tests on JDK 21) and `buildhound.kotlin-multiplatform`
+   (commons). They own the toolchain, the Java 21 floor, detekt and the JUnit wiring; a module's
+   script holds only what is specific to it. The included build compiles with Gradle's *embedded*
+   Kotlin, so check changes to it on the 8.14 floor. It is not called `build-logic`, because the
+   `nowinandroid` sample includes this repository next to its own build of that name.
 6. Tests run on kotlin-test + JUnit Platform on all JVM targets.
 
 ## 4. OCI / container image best practices (binding)
@@ -540,4 +545,6 @@ consumed verbatim by plans 037 (quarantine) and 040 (sharding):
 | 2026-07-21 | **Strict Gradle dependency verification (`gradle/verification-metadata.xml`, plan 092) is dropped, not repaired (fix for PR #86) — owner decision.** Dependabot's routine `flyway` 12.11.0→13.0.0 bump failed CI on "N artifacts failed verification" — every dependency-version bump needs a matching cold-cache metadata regeneration or the build fails closed, which is exactly the kind of manual step automated bumps can't perform. Investigating also surfaced that an unrelated commit (`48c1d0f`, "added detekt") had already deleted the entire 2457-line file by accident, and strict verification had silently been off on `main` for about a day with nothing catching it. Given both, the owner chose full removal over restoring/regenerating the file; a narrower fix (keep the file, add a cheap CI check that fails loudly if it's ever absent while claimed-enabled, so an accidental deletion like `48c1d0f` can't recur silently) was surfaced but not taken. The file and every reference to it (`docs/releasing.md`'s cold-regeneration instructions, the dogfood init-script's mavenLocal-exemption comment) are removed rather than restored. | The control's maintenance cost — a manual regeneration step on every version bump, invisible when it silently stops enforcing anything — outweighs its supply-chain benefit for this project's threat model and contributor flow (routine dependabot PRs). This is a defense-in-depth reduction, not the only integrity control: `docs/releasing.md`'s reproducible-publication digest compare still re-proves the release build's own output is untampered, but that and Maven Central/Plugin Portal transport security cover the **release path only** — every CI run and contributor build now resolves dependencies over HTTPS with no on-disk checksum pin, so a suspicious bump is a manual-diff judgment call there, not a build-enforced one. |
 
 | 2026-08-14 | **A lost build's start marker survives a skipped upload when the cause is a server-configuration gap (plan 110), reversing plan 033's "the marker's job ends once the payload is on disk".** `reconcileStartMarkers` deleted the marker whenever `routeInterruptedBuild` returned, so an interrupted build reconciled by a build with no server was never published — not even by a later build that had one. `UploadGate.Decision.Skip` now carries a typed `Cause` plus `retryWhenServerConfigured`, and only the latter retains the marker. It is true only when a server gap was the **sole** blocker: `decide` reports the first blocker and the server check precedes the mode rules, so in the offline default a `LOCAL` build with no opt-in is reported `NO_SERVER` while consent would have refused it too — keying retention on the cause alone retained exactly the builds this rule exists to drop (caught in review, reproduced end-to-end, fixed before merge). Consent and standing-choice skips are never retryable: otherwise a `~/.buildhound/optin` created after the fact would publish a build recorded before consent (spec §3.7). The `interrupted/` mirror is written the first time a marker is visited and reused rather than re-synthesized afterwards, so the retention path costs a read and a pure gate call on the always-on finalizer; `MarkerReconciler`'s existing 20-per-build cap and 14-day TTL bound it. Retained markers re-occupy their reconcile slots, so above 20 live markers the overflow can be TTL-pruned before it is ever mirrored — accepted, since the casualty is a local file nothing reads and publication is unaffected (plan 110 §7). |
+| 2026-12-22 | **CI, build and delivery channels simplified; duplication removed where it could be proven inert (plan 112).** Convention plugins replace seven copies of the module setup, reversing the 2026-07-02 "no `build-logic` yet" row now that its own trigger (module count) is met. The server image is built once per CI run: `review-images.yml` is gone and the advisory scan/SBOM runs as `continue-on-error` steps of `server-image`. `overhead-budget` is its own dispatch-only workflow. The nightly benchmark checks the ingest server once before starting its matrix. The PR #38 proof exception is removed from the promotion gate. | The Portal publication digest is identical before and after the Gradle change, on the same version and JDK, so consumers get the same bytes. The nightly's cells are `continue-on-error`, so a server answering 404 cost about 84 runner-minutes a night behind a green run. The duplicated staging/production deploy jobs stay: they cannot be verified without an approved live deploy. |
+| 2026-12-22 | **Test-result locations use the finalizer's Flow-action parameter; `TestLocationSidecar` and the collector-service parameter are removed (plan 112), superseding the 2026-07-06 sidecar row and the statements in the plan 024/046/053/056 rows that call the sidecar the channel for this data.** | The sidecar's premise, that the file's lifecycle tracks the configuration-cache entry, was wrong: one file served all entries, so storing an entry for another `Test` task made the next hit on `test` report no tests. A functional test reproduces it on the old code. |
 *Add a row (or a docs/plans entry) whenever an architectural decision is made or reversed.*
