@@ -19,6 +19,9 @@ stay, because `review-environment.yml` looks both up by name.
 
 1. Delete `review-images.yml`. It repeats builds that `ci.yml` (server) and `dokploy-policy.yml`
    (site) already do without credentials.
+   Accepted loss: those jobs build the merge ref, and the site only when its paths change, so an
+   unlabeled PR no longer gets a build of its exact head commit. The protected review workflow
+   still builds that commit before anything can deploy.
 2. Fold `image-scan` into `server-image`, so the image is built once per run. The scan steps
    stay advisory through step-level `continue-on-error`.
 3. Move the parked `overhead-budget` job to its own dispatch-only workflow. Dispatching it no

@@ -149,6 +149,7 @@ class QualifyGateTest(unittest.TestCase):
             with self.subTest(name):
                 self.answer("pulls", answer)
                 self.assertFalse(self.qualifies(), self.log)
+                self.assertEqual((self.stub / "calls").read_text().strip(), "5")
 
     def test_association_lag_and_failed_calls_are_retried(self):
         self.answer("pulls.1", [])

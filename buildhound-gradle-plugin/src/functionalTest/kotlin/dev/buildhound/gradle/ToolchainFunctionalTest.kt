@@ -118,7 +118,7 @@ class ToolchainFunctionalTest {
             assertEquals("3.3.2", toolchain?.springBoot)
         }
 
-        // The versions are captured at configuration time and replayed from the service parameter,
+        // The versions are captured at configuration time and replayed from the Flow-action parameter,
         // so a config-cache hit (where the whenReady callback never runs) still carries them.
         val second = runner("hello").build()
         assertTrue(second.output.contains("Reusing configuration cache"), second.output)

@@ -35,8 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The cells are continue-on-error, so a server that rejects every upload used to cost the whole
-  # matrix (~84 runner-minutes) and still report success. Check it once, and let this job be red.
+  # The cells are continue-on-error, so a server that is down used to cost the whole matrix (~84
+  # runner-minutes) and still report success. Check it once, and let this job be red. It proves the
+  # ingest server answers, not that the token works: /health needs no token.
   # No URL configured is not a failure: the cells then measure without publishing, as before.
   server-health:
     name: Ingest server is healthy
@@ -48,11 +49,14 @@ jobs:
     steps:
       - run: |
           if [ -z "$BUILDHOUND_SAMPLE_SERVER_URL" ]; then exit 0; fi
-          curl -fsS --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 -o /dev/null \
-            "${BUILDHOUND_SAMPLE_SERVER_URL%/}/health" || {
+          # The body tells the ingest server from a proxy, or the public site, that also answers 200.
+          # No -S: the URL is an unmasked variable, and curl's own errors print the host.
+          if ! health=$(curl -fs --globoff --proto '=https' --retry 5 --retry-delay 10 --retry-all-errors --max-time 20 \
+            "${BUILDHOUND_SAMPLE_SERVER_URL%/}/health") ||
+            ! jq -e '.status == "ok"' <<<"$health" >/dev/null 2>&1; then
             echo "::error title=BuildHound benchmark::the ingest server failed its health check, so the benchmark matrix was skipped"
             exit 1
-          }
+          fi
 
   benchmark:
     needs: server-health
@@ -109,7 +113,7 @@ jobs:
 
       # 26 for the included BuildHound build's toolchain, 21 LAST so it stays JAVA_HOME: Gradle
       # 8.14.5 (android-legacy-agp) cannot RUN on 26 (plan 011). Same pattern as ci.yml's
-      # build-floor / overhead-budget jobs. The Android pilots use the runner image's preinstalled
+      # build-floor job and overhead-budget.yml. The Android pilots use the runner image's preinstalled
       # SDK via ANDROID_HOME / ANDROID_SDK_ROOT.
       - uses: actions/setup-java@v5
         with:

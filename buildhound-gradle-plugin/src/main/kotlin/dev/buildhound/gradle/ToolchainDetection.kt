@@ -37,7 +37,7 @@ data class DetectedToolchain(
  * non-isolated hook that builds the task dictionary), never from an isolated `beforeProject` action
  * — so it may walk `rootProject.allprojects`. It is gated off under isolated projects exactly like
  * the task dictionary, and never runs on a config-cache hit (the detected value is replayed from
- * the service parameter instead).
+ * the Flow-action parameter instead).
  *
  * **Never-fail contract.** Every probe is *pure reflection* over the applied-plugin objects — no
  * compile-time AGP/KGP/KSP type is referenced anywhere here (AGP is only `compileOnly`, absent from
