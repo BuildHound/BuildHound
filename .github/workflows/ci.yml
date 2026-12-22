@@ -308,8 +308,9 @@ jobs:
 
   functional-cc-off:
     name: Functional tests (config cache off)
-    # Blocking CC-off axis (plan 021): the whole functional suite re-runs with inner-build
-    # CC off. CC-off failure modes don't vary by OS/floor, so one leg, not a cross-product.
+    # Blocking CC-off axis (plan 021): the functional classes that read the CC mode, re-run with
+    # inner-build CC off. The others pin their own CC flags, so `build` already covers them. CC-off
+    # failure modes don't vary by OS/floor, so one leg, not a cross-product.
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7

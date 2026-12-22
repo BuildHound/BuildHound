@@ -14,8 +14,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
 
+@Tag(TESTKIT_CC_TAG)
 class UploadFunctionalTest {
 
     @field:TempDir

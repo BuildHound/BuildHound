@@ -13,6 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
 
 /**
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.io.TempDir
  * dashboard after a scheduled run. These tests make shape drift fail at PR time instead — the same
  * protection [DogfoodInitScriptFunctionalTest] gives the root-build path.
  */
+@Tag(TESTKIT_CC_TAG)
 class SampleBenchmarkInitScriptFunctionalTest {
 
     @field:TempDir
