@@ -17,6 +17,9 @@ gradle-plugin-publish = "2.1.1"
 shadow = "9.2.2"
 
 [libraries]
+# Plugins as libraries, for the convention plugins in buildhound-build-logic.
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+detekt-gradle-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 android-gradle-api = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
@@ -42,9 +45,6 @@ testcontainers-postgresql = { module = "org.testcontainers:postgresql", version.
 testcontainers-junit = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
 
 [plugins]
-kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 gradle-plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "gradle-plugin-publish" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
-detekt = {id = "dev.detekt", version.ref = "detekt"}

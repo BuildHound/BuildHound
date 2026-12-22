@@ -16,10 +16,9 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
-    alias(libs.plugins.kotlin.jvm)
+    id("buildhound.gradle-embedded")
     alias(libs.plugins.gradle.plugin.publish)
     alias(libs.plugins.shadow)
-    alias(libs.plugins.detekt)
 }
 
 private object PluginWebsiteVerifier {
@@ -116,42 +115,6 @@ private class VerifyPortalPublicationDigestAction(
 
 description = "Settings plugin collecting build/task telemetry (configuration-cache safe)"
 
-// JDK 26 builds the code; bytecode/API stay Java 21 (plan 011).
-val buildToolchain = (findProperty("buildhound.toolchain") as? String)?.toIntOrNull() ?: 26
-
-java {
-    // Consumer floor (owner request, plan 011): Gradle daemons on JDK 21+.
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
-}
-
-kotlin {
-    // This code rides the Gradle settings classpath and runs on Gradle's *embedded*
-    // Kotlin stdlib (2.0 on Gradle 8.14, the support floor) — newer stdlib APIs throw
-    // NoSuchMethodError at runtime (architecture §2 rule 10).
-    compilerOptions {
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-        freeCompilerArgs.add("-Xjdk-release=21")
-        // apiVersion 2.0 is a deliberate pin (Gradle's embedded Kotlin stdlib, architecture §2 rule 10);
-        // silence the newer build compiler's "2.0 is deprecated" advisory rather than bumping it.
-        freeCompilerArgs.add("-Xsuppress-version-warnings")
-    }
-
-    jvmToolchain {
-        languageVersion.set(JavaLanguageVersion.of(buildToolchain))
-        // Shrink foojay's resolution space on the default path; overrides stay
-        // vendor-free so any locally installed JDK can serve them.
-        if (buildToolchain == 26) vendor.set(JvmVendorSpec.ADOPTIUM)
-    }
-}
-
-tasks.withType<JavaCompile>().configureEach {
-    // Kotlin is API-capped by -Xjdk-release; this is the javac equivalent so the first
-    // .java file added can't silently link against >21 APIs (review finding).
-    options.release.set(21)
-}
-
 // Shadow's default runtimeClasspath includes Gradle's own API/runtime files on the 8.14 support
 // floor. Resolve only BuildHound implementation dependencies for the Portal bundle; compileOnly
 // Gradle/AGP APIs and Gradle's embedded Kotlin stay outside the artifact.
@@ -177,9 +140,6 @@ dependencies {
     // must apply cleanly to non-Android builds, and no AGP jar ships with it — the collector is
     // loaded only after a runtime class-probe confirms AGP is present.
     compileOnly(libs.android.gradle.api)
-
-    testImplementation(kotlin("test"))
-    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 // TestKit-based functional tests, kept apart from unit tests so a Gradle-version
@@ -365,7 +325,6 @@ tasks.check {
 }
 
 tasks.named<Test>("test") {
-    useJUnitPlatform()
     // CiAssetsContractTest reads buildhound-ci-assets/ straight off disk — files this module does
     // not otherwise depend on, so without declaring them the task stays up-to-date (or gets a build
     // cache hit) across an asset edit and reports a stale PASS. That is not hypothetical: the
@@ -377,10 +336,6 @@ tasks.named<Test>("test") {
 }
 
 tasks.withType<Test>().configureEach {
-    // TestKit spawns the fixture Gradle on the test JVM, and the floor Gradle (8.14)
-    // cannot RUN on JDK 26 — consumers run on 21+, so tests execute on the real
-    // consumer floor while compilation stays on the 26 toolchain (plan 011).
-    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
     // Root for the per-test "fresh daemon" TestKit dirs (plan 049). Kept under the module
     // build/ dir — never inside a test's @TempDir — so a lingering daemon's open file handles
     // can't break @TempDir deletion on macOS/Windows; `clean` reclaims the daemons.
