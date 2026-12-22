@@ -691,6 +691,15 @@ class PostgresBuildStore(
     private fun projectKeyClause(projectKey: String?, alias: String? = null): String =
         if (projectKey == null) "" else " AND ${alias?.let { "$it." } ?: ""}project_key = ?"
 
+    /**
+     * The join a [projectKeyClause] on `b` needs for tables that carry no `project_key` themselves;
+     * empty without a filter, so the unfiltered SQL never touches `builds`. `builds` is unique on
+     * (project_id, build_id) → no row fan-out. [alias] is a fixed literal.
+     */
+    private fun projectKeyJoin(projectKey: String?, alias: String): String =
+        if (projectKey == null) ""
+        else " JOIN builds b ON b.project_id = $alias.project_id AND b.build_id = $alias.build_id"
+
     override fun projectKeys(projectId: String): List<ProjectKeyRow> =
         dataSource.connection.use { connection ->
             // Distinct non-null projectKeys, newest-activity first (plan 077): a grouped scan of
@@ -814,40 +823,24 @@ class PostgresBuildStore(
         projectKey: String?,
     ): TaskDurationRollup =
         dataSource.connection.use { connection ->
-            // task_executions carries no project_key, so a projectKey filter (plan 077) adds a join
-            // to
-            // builds (unique on (project_id, build_id) → no row fan-out) with columns qualified.
-            // The
-            // unfiltered branch is byte-identical to today; only the filtered branch takes the
-            // join.
+            // A projectKey filter (plan 077) joins builds; the unfiltered queries read only
+            // task_executions.
             fun rank(byType: Boolean): List<TaskDurationRow> {
                 // SQL-injection safety: `column`/`typeFilter` are chosen ONLY by this Boolean and
                 // are
                 // fixed literals — never request/payload input. Keep it that way (no String column
                 // arg).
                 val column = if (byType) "type" else "name"
+                val typeFilter = if (byType) " AND te.type IS NOT NULL" else ""
                 val sql =
-                    if (projectKey == null) {
-                        val typeFilter = if (byType) "AND type IS NOT NULL " else ""
-                        """
-                    SELECT $column AS k, count(*) AS cnt, sum(duration_ms) AS total,
-                           sum(duration_ms) / count(*) AS avg, min(duration_ms) AS mn, max(duration_ms) AS mx
-                    FROM task_executions WHERE project_id = ? AND started_at >= ? $typeFilter
-                    GROUP BY $column ORDER BY total DESC, k ASC LIMIT ${RollupCalculator.TOP_N}
                     """
-                            .trimIndent()
-                    } else {
-                        val typeFilter = if (byType) "AND te.type IS NOT NULL " else ""
-                        """
                     SELECT te.$column AS k, count(*) AS cnt, sum(te.duration_ms) AS total,
                            sum(te.duration_ms) / count(*) AS avg, min(te.duration_ms) AS mn, max(te.duration_ms) AS mx
-                    FROM task_executions te
-                    JOIN builds b ON b.project_id = te.project_id AND b.build_id = te.build_id
-                    WHERE te.project_id = ? AND te.started_at >= ? AND b.project_key = ? $typeFilter
+                    FROM task_executions te${projectKeyJoin(projectKey, "te")}
+                    WHERE te.project_id = ? AND te.started_at >= ?${projectKeyClause(projectKey, "b")}$typeFilter
                     GROUP BY te.$column ORDER BY total DESC, k ASC LIMIT ${RollupCalculator.TOP_N}
                     """
-                            .trimIndent()
-                    }
+                        .trimIndent()
                 return connection.prepareStatement(sql).use { statement ->
                     statement.setObject(1, UUID.fromString(projectId))
                     statement.setObject(2, cutoff(days, nowMs))
@@ -871,13 +864,9 @@ class PostgresBuildStore(
                 }
             }
             val availableSql =
-                if (projectKey == null) {
-                    "SELECT EXISTS(SELECT 1 FROM task_executions WHERE project_id = ? AND started_at >= ? AND type IS NOT NULL)"
-                } else {
-                    "SELECT EXISTS(SELECT 1 FROM task_executions te " +
-                        "JOIN builds b ON b.project_id = te.project_id AND b.build_id = te.build_id " +
-                        "WHERE te.project_id = ? AND te.started_at >= ? AND b.project_key = ? AND te.type IS NOT NULL)"
-                }
+                "SELECT EXISTS(SELECT 1 FROM task_executions te${projectKeyJoin(projectKey, "te")} " +
+                    "WHERE te.project_id = ? AND te.started_at >= ?${projectKeyClause(projectKey, "b")} " +
+                    "AND te.type IS NOT NULL)"
             val available =
                 connection.prepareStatement(availableSql).use { statement ->
                     statement.setObject(1, UUID.fromString(projectId))
@@ -902,41 +891,15 @@ class PostgresBuildStore(
         projectKey: String?,
     ): List<NegativeAvoidanceRow> =
         dataSource.connection.use { connection ->
-            // Only the `win` CTE reads task_executions, so a projectKey filter (plan 077) joins
-            // builds and
-            // qualifies inside that CTE; the med/excess/final stages are unchanged. Two verbatim
-            // branches so
-            // the unfiltered SQL is byte-identical to today. percentile_cont(0.5) ==
-            // RollupCalculator's
-            // medianDouble; trunc() matches its .toLong().
+            // Only the `win` CTE reads task_executions, so a projectKey filter (plan 077) joins builds
+            // inside that CTE alone. percentile_cont(0.5) == RollupCalculator's medianDouble; trunc()
+            // matches its .toLong().
             val sql =
-                if (projectKey == null) {
-                    """
-                WITH win AS (
-                    SELECT coalesce(type, name) AS grp, outcome, duration_ms
-                    FROM task_executions WHERE project_id = ? AND started_at >= ?
-                ),
-                med AS (
-                    SELECT grp, percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) AS median
-                    FROM win WHERE outcome = 'EXECUTED' GROUP BY grp
-                ),
-                excess AS (
-                    SELECT w.grp, (w.duration_ms - m.median) AS ex
-                    FROM win w JOIN med m ON m.grp = w.grp
-                    WHERE w.outcome IN ('UP_TO_DATE', 'FROM_CACHE') AND w.duration_ms > m.median
-                )
-                SELECT grp AS k, count(*) AS cnt, trunc(sum(ex))::bigint AS total_excess, trunc(max(ex))::bigint AS worst
-                FROM excess GROUP BY grp
-                ORDER BY total_excess DESC, k ASC LIMIT ${RollupCalculator.TOP_N}
                 """
-                        .trimIndent()
-                } else {
-                    """
                 WITH win AS (
                     SELECT coalesce(te.type, te.name) AS grp, te.outcome, te.duration_ms
-                    FROM task_executions te
-                    JOIN builds b ON b.project_id = te.project_id AND b.build_id = te.build_id
-                    WHERE te.project_id = ? AND te.started_at >= ? AND b.project_key = ?
+                    FROM task_executions te${projectKeyJoin(projectKey, "te")}
+                    WHERE te.project_id = ? AND te.started_at >= ?${projectKeyClause(projectKey, "b")}
                 ),
                 med AS (
                     SELECT grp, percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) AS median
@@ -951,8 +914,7 @@ class PostgresBuildStore(
                 FROM excess GROUP BY grp
                 ORDER BY total_excess DESC, k ASC LIMIT ${RollupCalculator.TOP_N}
                 """
-                        .trimIndent()
-                }
+                    .trimIndent()
             connection.prepareStatement(sql).use { statement ->
                 statement.setObject(1, UUID.fromString(projectId))
                 statement.setObject(2, cutoff(days, nowMs))
@@ -1046,24 +1008,14 @@ class PostgresBuildStore(
         nowMs: Long,
         projectKey: String?,
     ): Map<String, List<String>> {
-        // build_changed_modules carries no project_key, so a projectKey filter (plan 079) joins
-        // builds
-        // (unique on (project_id, build_id) → no fan-out); the unfiltered SQL stays byte-identical.
+        // A projectKey filter (plan 079) joins builds; the unfiltered query reads only this table.
         val sql =
-            if (projectKey == null) {
-                """
-                SELECT build_id, module FROM build_changed_modules
-                WHERE project_id = ? AND started_at >= ?
-                """
-                    .trimIndent()
-            } else {
-                """
-                SELECT cm.build_id, cm.module FROM build_changed_modules cm
-                JOIN builds b ON b.project_id = cm.project_id AND b.build_id = cm.build_id
-                WHERE cm.project_id = ? AND cm.started_at >= ? AND b.project_key = ?
-                """
-                    .trimIndent()
-            }
+            """
+            SELECT cm.build_id, cm.module
+            FROM build_changed_modules cm${projectKeyJoin(projectKey, "cm")}
+            WHERE cm.project_id = ? AND cm.started_at >= ?${projectKeyClause(projectKey, "b")}
+            """
+                .trimIndent()
         return connection.prepareStatement(sql).use { statement ->
             statement.setObject(1, UUID.fromString(projectId))
             statement.setObject(2, cutoff(days, nowMs))
@@ -1095,27 +1047,15 @@ class PostgresBuildStore(
         nowMs: Long,
         projectKey: String?,
     ): List<TaskRow> {
-        // task_executions carries no project_key, so a projectKey filter (plan 079) joins builds
-        // with
-        // columns qualified (taskDuration's two-branch pattern); the unfiltered SQL stays
-        // byte-identical.
+        // A projectKey filter (plan 079) joins builds; the unfiltered query reads only this table.
         val sql =
-            if (projectKey == null) {
-                """
-                SELECT build_id, user_id, module, name, type, outcome, duration_ms, cacheable, execution_reasons
-                FROM task_executions WHERE project_id = ? AND started_at >= ?
-                """
-                    .trimIndent()
-            } else {
-                """
-                SELECT te.build_id, te.user_id, te.module, te.name, te.type, te.outcome, te.duration_ms,
-                       te.cacheable, te.execution_reasons
-                FROM task_executions te
-                JOIN builds b ON b.project_id = te.project_id AND b.build_id = te.build_id
-                WHERE te.project_id = ? AND te.started_at >= ? AND b.project_key = ?
-                """
-                    .trimIndent()
-            }
+            """
+            SELECT te.build_id, te.user_id, te.module, te.name, te.type, te.outcome, te.duration_ms,
+                   te.cacheable, te.execution_reasons
+            FROM task_executions te${projectKeyJoin(projectKey, "te")}
+            WHERE te.project_id = ? AND te.started_at >= ?${projectKeyClause(projectKey, "b")}
+            """
+                .trimIndent()
         return connection.prepareStatement(sql).use { statement ->
             statement.setObject(1, UUID.fromString(projectId))
             statement.setObject(2, cutoff(days, nowMs))
@@ -1845,46 +1785,26 @@ class PostgresBuildStore(
             // and
             // hand it to the shared FlakyDetector — same rows the in-memory store flattens, so
             // parity.
-            // A projectKey filter (plan 077) joins builds (test_class_outcomes carries no
-            // project_key)
-            // with columns qualified; the unfiltered branch is byte-identical to today.
+            // A projectKey filter (plan 077) joins builds; the unfiltered query reads only this table.
             // ORDER BY … LIMIT bounds the rows read into the JVM (FlakyDetector.MAX_OUTCOME_ROWS,
             // plan §6 "cap rows"): most-recent first, so truncation only ever drops the oldest of a
             // pathological history. Detection is order-invariant, so below the cap the in-memory
             // store (identical sort + take) sees the same set — parity holds.
             val sql =
-                if (projectKey == null) {
-                    """
-                    SELECT build_id, (extract(epoch from started_at) * 1000)::bigint AS started_ms,
-                           sha, module, class_fqcn, passed, failed, retry_flaky_cases
-                    FROM test_class_outcomes
-                    WHERE project_id = ? AND started_at >= ?
-                    ORDER BY started_at DESC, build_id, module, class_fqcn
-                    LIMIT ?
-                    """
-                        .trimIndent()
-                } else {
-                    """
-                    SELECT tco.build_id, (extract(epoch from tco.started_at) * 1000)::bigint AS started_ms,
-                           tco.sha, tco.module, tco.class_fqcn, tco.passed, tco.failed, tco.retry_flaky_cases
-                    FROM test_class_outcomes tco
-                    JOIN builds b ON b.project_id = tco.project_id AND b.build_id = tco.build_id
-                    WHERE tco.project_id = ? AND tco.started_at >= ? AND b.project_key = ?
-                    ORDER BY tco.started_at DESC, tco.build_id, tco.module, tco.class_fqcn
-                    LIMIT ?
-                    """
-                        .trimIndent()
-                }
+                """
+                SELECT tco.build_id, (extract(epoch from tco.started_at) * 1000)::bigint AS started_ms,
+                       tco.sha, tco.module, tco.class_fqcn, tco.passed, tco.failed, tco.retry_flaky_cases
+                FROM test_class_outcomes tco${projectKeyJoin(projectKey, "tco")}
+                WHERE tco.project_id = ? AND tco.started_at >= ?${projectKeyClause(projectKey, "b")}
+                ORDER BY tco.started_at DESC, tco.build_id, tco.module, tco.class_fqcn
+                LIMIT ?
+                """
+                    .trimIndent()
             connection.prepareStatement(sql).use { statement ->
                 statement.setObject(1, UUID.fromString(projectId))
                 statement.setObject(2, cutoff(days, nowMs))
-                val limitIndex =
-                    if (projectKey == null) 3
-                    else {
-                        statement.setString(3, projectKey)
-                        4
-                    }
-                statement.setInt(limitIndex, FlakyDetector.MAX_OUTCOME_ROWS)
+                projectKey?.let { statement.setString(3, it) }
+                statement.setInt(if (projectKey == null) 3 else 4, FlakyDetector.MAX_OUTCOME_ROWS)
                 statement.executeQuery().use { rows ->
                     val outcomes = buildList {
                         while (rows.next()) {
