@@ -1682,232 +1682,35 @@ class PostgresBuildStore(
             }
 
     /**
-     * Cache-miss diagnostics (plan 068, research F18): `origin`/`fingerprints` live only in the
-     * payload jsonb, never in `task_executions` (plan 026's normalized table predates plan
-     * 038/022's fields on it), so this reads the whole `payload` column — gated to builds carrying
-     * either block, most-recent first, capped at [RelocatabilityDetector.MAX_DIAGNOSTIC_ROWS] with
-     * a `(started_at, build_id)` tie-break identical to the in-memory store's sort — and hands each
-     * decoded [BuildPayload] to the exact same [relocatabilityRowsOf]/[fingerprintStreamRowOf]
-     * flattening functions in-memory uses, so both stores agree byte-for-byte by construction (the
-     * plan-026/032/036 parity discipline) without hand-writing jsonb-path SQL for the nested
-     * `internalAdapters.tasks[]` array. Every bound value is a parameter, never interpolated
-     * (architecture §6) — task paths and fingerprint keys are user- controlled build data. A row
-     * whose `payload` fails to decode (`SerializationException` — never caught by the route-layer
-     * [runQuery]'s `SQLException`-only classifier) is skipped rather than failing the whole rollup:
-     * one corrupt row must never turn a fleet-wide read into a 500.
+     * The newest [rowCap] non-benchmark builds of one tenant in `[now - days, now)`, as whole decoded
+     * payloads — for reads whose fields live only in the payload jsonb, never in a normalized column.
+     * The `(started_at, build_id)` tie-break is identical to the in-memory store's sort, and callers
+     * hand the payloads to the same pure flatteners/calculators it uses, so both stores agree
+     * byte-for-byte by construction (the plan-026/032/036 parity discipline).
+     *
+     * [projectKey] filters in the WHERE, before ORDER BY/LIMIT (plan 079) — a busy sibling repo must
+     * never starve the selected repo's capped window. Every bound value is a parameter, never
+     * interpolated (architecture §6); [gate] is spliced into the SQL, so it must be a compile-time
+     * string literal (a complete, parenthesized ` AND (…)`), never request or payload input.
+     *
+     * A row whose `payload` fails to decode (`SerializationException` — never caught by the
+     * route-layer [runQuery]'s `SQLException`-only classifier) is skipped rather than failing the
+     * whole rollup: one corrupt row must never turn a fleet-wide read into a 500.
      */
-    override fun cacheMissDiagnostics(
+    private fun recentPayloads(
         projectId: String,
         days: Int,
         nowMs: Long,
         projectKey: String?,
-    ): CacheMissDiagnostics =
-        dataSource.connection.use { connection ->
-            // projectKey filters in the WHERE, before ORDER BY/LIMIT (plan 079) — a busy sibling
-            // repo
-            // must never starve the selected repo's capped window. The conditional param shifts the
-            // positional LIMIT index (the flaky() limitIndex pattern).
-            val windowed =
-                connection
-                    .prepareStatement(
-                        """
-                SELECT payload FROM builds
-                WHERE project_id = ? AND mode <> 'BENCHMARK' AND started_at >= ? AND started_at < ?${projectKeyClause(projectKey)}
-                  AND (payload -> 'extensions' -> 'internalAdapters' IS NOT NULL OR payload -> 'fingerprints' IS NOT NULL)
-                ORDER BY started_at DESC, build_id DESC
-                LIMIT ?
-                """
-                            .trimIndent()
-                    )
-                    .use { statement ->
-                        statement.setObject(1, UUID.fromString(projectId))
-                        statement.setObject(2, cutoff(days, nowMs))
-                        statement.setObject(3, atMs(nowMs))
-                        val limitIndex =
-                            if (projectKey == null) 4
-                            else {
-                                statement.setString(4, projectKey)
-                                5
-                            }
-                        statement.setInt(limitIndex, diagnosticRowCap)
-                        statement.executeQuery().use { rows ->
-                            buildList {
-                                while (rows.next()) {
-                                    runCatching {
-                                            BuildHoundJson.payload.decodeFromString(
-                                                BuildPayload.serializer(),
-                                                rows.getString("payload"),
-                                            )
-                                        }
-                                        .getOrNull()
-                                        ?.let(::add)
-                                }
-                            }
-                        }
-                    }
-            val relocatabilityRows = windowed.flatMap { relocatabilityRowsOf(it) }
-            val streamRows = windowed.mapNotNull { fingerprintStreamRowOf(it) }
-            CacheMissDiagnostics(
-                remoteCacheObserved =
-                    RelocatabilityDetector.remoteCacheObserved(relocatabilityRows),
-                nonRelocatable = RelocatabilityDetector.detect(relocatabilityRows),
-                volatileInputs = FingerprintVolatilityDetector.detect(streamRows),
-            )
-        }
-
-    /**
-     * Fleet remote-cache ROI (plan 067, research F17): `origin` lives only in the payload jsonb
-     * (plan 026's `task_executions` predates plan 038), and the `environment.buildCache` snapshot
-     * likewise, so this reads the whole `payload` column — gated to builds carrying either the
-     * opaque `internalAdapters` extension or the `buildCache` snapshot, most-recent first, capped
-     * at [MAX_CACHE_ROI_ROWS] with a `(started_at, build_id)` tie-break identical to the in-memory
-     * store's sort — and hands each decoded [BuildPayload] to the same
-     * [cacheRoiRowsOf]/[cacheConfigRowOf] flatteners, so both stores agree byte-for-byte by
-     * construction (the plan-026/032/068 parity discipline). Every bound value is a parameter,
-     * never interpolated (architecture §6). A row whose `payload` fails to decode is skipped (never
-     * fatal), exactly like [cacheMissDiagnostics].
-     */
-    override fun cacheRoi(
-        projectId: String,
-        days: Int,
-        nowMs: Long,
-        projectKey: String?,
-    ): CacheRoiRollup =
-        dataSource.connection.use { connection ->
-            // projectKey filters pre-LIMIT (plan 079, the cacheMissDiagnostics rationale);
-            // limitIndex
-            // pattern for the shifted positional bind.
-            val windowed =
-                connection
-                    .prepareStatement(
-                        """
-                SELECT payload FROM builds
-                WHERE project_id = ? AND mode <> 'BENCHMARK' AND started_at >= ? AND started_at < ?${projectKeyClause(projectKey)}
-                  AND (payload -> 'extensions' -> 'internalAdapters' IS NOT NULL
-                       OR payload -> 'environment' -> 'buildCache' IS NOT NULL)
-                ORDER BY started_at DESC, build_id DESC
-                LIMIT ?
-                """
-                            .trimIndent()
-                    )
-                    .use { statement ->
-                        statement.setObject(1, UUID.fromString(projectId))
-                        statement.setObject(2, cutoff(days, nowMs))
-                        statement.setObject(3, atMs(nowMs))
-                        val limitIndex =
-                            if (projectKey == null) 4
-                            else {
-                                statement.setString(4, projectKey)
-                                5
-                            }
-                        statement.setInt(limitIndex, cacheRoiRowCap)
-                        statement.executeQuery().use { rows ->
-                            buildList {
-                                while (rows.next()) {
-                                    runCatching {
-                                            BuildHoundJson.payload.decodeFromString(
-                                                BuildPayload.serializer(),
-                                                rows.getString("payload"),
-                                            )
-                                        }
-                                        .getOrNull()
-                                        ?.let(::add)
-                                }
-                            }
-                        }
-                    }
-            CacheRoiCalculator.compute(
-                originRows = windowed.flatMap { cacheRoiRowsOf(it) },
-                configRows = windowed.mapNotNull { cacheConfigRowOf(it) },
-            )
-        }
-
-    /**
-     * CC economics + reuse diagnostics (plan 064, research F14): the CC state,
-     * `derived.configurationMs`/ `ccLoadMs`/`ccEntrySizeBytes`, salt-stream identity, and
-     * `fingerprints.build` all live in the `payload` jsonb (only the `cc_state` extract is
-     * columnar, for the /trends counters), so this reads the whole `payload` — benchmark excluded,
-     * NOT gated to a carried block (the reuse classification needs every windowed build's CC
-     * posture), most-recent-first, capped at [MAX_CC_ECONOMICS_ROWS] with a `(started_at,
-     * build_id)` tie-break identical to the in-memory store's sort — and hands each decoded
-     * [BuildPayload] to the same [ccBuildRowOf] flattener + pure [CcEconomicsCalculator], so both
-     * stores agree byte-for-byte (the plan-026/032/067/068 parity discipline). Every bound value is
-     * a parameter, never interpolated (architecture §6). A row whose `payload` fails to decode is
-     * skipped, never fatal.
-     */
-    override fun ccEconomics(
-        projectId: String,
-        days: Int,
-        nowMs: Long,
-        projectKey: String?,
-    ): CcEconomicsReport =
-        dataSource.connection.use { connection ->
-            // projectKey filters pre-LIMIT (plan 079); limitIndex pattern for the shifted bind.
-            val windowed =
-                connection
-                    .prepareStatement(
-                        """
-                SELECT payload FROM builds
-                WHERE project_id = ? AND mode <> 'BENCHMARK' AND started_at >= ? AND started_at < ?${projectKeyClause(projectKey)}
-                ORDER BY started_at DESC, build_id DESC
-                LIMIT ?
-                """
-                            .trimIndent()
-                    )
-                    .use { statement ->
-                        statement.setObject(1, UUID.fromString(projectId))
-                        statement.setObject(2, cutoff(days, nowMs))
-                        statement.setObject(3, atMs(nowMs))
-                        val limitIndex =
-                            if (projectKey == null) 4
-                            else {
-                                statement.setString(4, projectKey)
-                                5
-                            }
-                        statement.setInt(limitIndex, ccEconomicsRowCap)
-                        statement.executeQuery().use { rows ->
-                            buildList {
-                                while (rows.next()) {
-                                    runCatching {
-                                            BuildHoundJson.payload.decodeFromString(
-                                                BuildPayload.serializer(),
-                                                rows.getString("payload"),
-                                            )
-                                        }
-                                        .getOrNull()
-                                        ?.let(::add)
-                                }
-                            }
-                        }
-                    }
-            CcEconomicsCalculator.compute(windowed.map { ccBuildRowOf(it) })
-        }
-
-    /**
-     * Whole-payload window for the recommendations engine (plan 054, research F4): the engine needs
-     * `processes[]`, `environment.configurationCache`, a per-build `jdk∧ksp` join,
-     * `excludedTaskNames`, and `extensions` that no normalized rollup column carries, so this reads
-     * the whole `payload` jsonb — benchmark excluded (fleet-view convention), most-recent-first,
-     * capped at [cap] with a `(started_at, build_id)` tie-break identical to the in-memory store's
-     * sort, so both stores return the identical bounded set and the pure engine agrees
-     * byte-for-byte (the plan-026/032/067 parity discipline). Every bound value is a parameter,
-     * never interpolated (architecture §6). A row whose `payload` fails to decode is skipped (never
-     * fatal), exactly like [cacheRoi]/[ccEconomics].
-     */
-    override fun windowPayloads(
-        projectId: String,
-        days: Int,
-        cap: Int,
-        nowMs: Long,
-        projectKey: String?,
+        rowCap: Int,
+        gate: String = "",
     ): List<BuildPayload> =
         dataSource.connection.use { connection ->
-            // projectKey filters pre-LIMIT (plan 079); limitIndex pattern for the shifted bind.
             connection
                 .prepareStatement(
                     """
                 SELECT payload FROM builds
-                WHERE project_id = ? AND mode <> 'BENCHMARK' AND started_at >= ? AND started_at < ?${projectKeyClause(projectKey)}
+                WHERE project_id = ? AND mode <> 'BENCHMARK' AND started_at >= ? AND started_at < ?${projectKeyClause(projectKey)}$gate
                 ORDER BY started_at DESC, build_id DESC
                 LIMIT ?
                 """
@@ -1917,13 +1720,9 @@ class PostgresBuildStore(
                     statement.setObject(1, UUID.fromString(projectId))
                     statement.setObject(2, cutoff(days, nowMs))
                     statement.setObject(3, atMs(nowMs))
-                    val limitIndex =
-                        if (projectKey == null) 4
-                        else {
-                            statement.setString(4, projectKey)
-                            5
-                        }
-                    statement.setInt(limitIndex, cap)
+                    projectKey?.let { statement.setString(4, it) }
+                    // The optional projectKey bind shifts the positional LIMIT index.
+                    statement.setInt(if (projectKey == null) 4 else 5, rowCap)
                     statement.executeQuery().use { rows ->
                         buildList {
                             while (rows.next()) {
@@ -1940,6 +1739,100 @@ class PostgresBuildStore(
                     }
                 }
         }
+
+    /**
+     * Cache-miss diagnostics (plan 068, research F18): `origin`/`fingerprints` live only in the
+     * payload jsonb (plan 026's `task_executions` predates plan 038/022's fields on it), so this
+     * reads [recentPayloads] gated to builds carrying either block, capped at
+     * [RelocatabilityDetector.MAX_DIAGNOSTIC_ROWS] — which also avoids hand-writing jsonb-path SQL
+     * for the nested `internalAdapters.tasks[]` array.
+     */
+    override fun cacheMissDiagnostics(
+        projectId: String,
+        days: Int,
+        nowMs: Long,
+        projectKey: String?,
+    ): CacheMissDiagnostics {
+        val windowed =
+            recentPayloads(
+                projectId,
+                days,
+                nowMs,
+                projectKey,
+                diagnosticRowCap,
+                gate =
+                    " AND (payload -> 'extensions' -> 'internalAdapters' IS NOT NULL" +
+                        " OR payload -> 'fingerprints' IS NOT NULL)",
+            )
+        val relocatabilityRows = windowed.flatMap { relocatabilityRowsOf(it) }
+        val streamRows = windowed.mapNotNull { fingerprintStreamRowOf(it) }
+        return CacheMissDiagnostics(
+            remoteCacheObserved = RelocatabilityDetector.remoteCacheObserved(relocatabilityRows),
+            nonRelocatable = RelocatabilityDetector.detect(relocatabilityRows),
+            volatileInputs = FingerprintVolatilityDetector.detect(streamRows),
+        )
+    }
+
+    /**
+     * Fleet remote-cache ROI (plan 067, research F17): `origin` and the `environment.buildCache`
+     * snapshot live only in the payload jsonb, so this reads [recentPayloads] gated to builds
+     * carrying either the opaque `internalAdapters` extension or the `buildCache` snapshot, capped
+     * at [MAX_CACHE_ROI_ROWS].
+     */
+    override fun cacheRoi(
+        projectId: String,
+        days: Int,
+        nowMs: Long,
+        projectKey: String?,
+    ): CacheRoiRollup {
+        val windowed =
+            recentPayloads(
+                projectId,
+                days,
+                nowMs,
+                projectKey,
+                cacheRoiRowCap,
+                gate =
+                    " AND (payload -> 'extensions' -> 'internalAdapters' IS NOT NULL" +
+                        " OR payload -> 'environment' -> 'buildCache' IS NOT NULL)",
+            )
+        return CacheRoiCalculator.compute(
+            originRows = windowed.flatMap { cacheRoiRowsOf(it) },
+            configRows = windowed.mapNotNull { cacheConfigRowOf(it) },
+        )
+    }
+
+    /**
+     * CC economics + reuse diagnostics (plan 064, research F14): the CC state,
+     * `derived.configurationMs`/`ccLoadMs`/`ccEntrySizeBytes`, salt-stream identity, and
+     * `fingerprints.build` all live in the `payload` jsonb (only the `cc_state` extract is columnar,
+     * for the /trends counters). Reads [recentPayloads] NOT gated to a carried block (the reuse
+     * classification needs every windowed build's CC posture), capped at [MAX_CC_ECONOMICS_ROWS].
+     */
+    override fun ccEconomics(
+        projectId: String,
+        days: Int,
+        nowMs: Long,
+        projectKey: String?,
+    ): CcEconomicsReport =
+        CcEconomicsCalculator.compute(
+            recentPayloads(projectId, days, nowMs, projectKey, ccEconomicsRowCap).map {
+                ccBuildRowOf(it)
+            }
+        )
+
+    /**
+     * Whole-payload window for the recommendations engine (plan 054, research F4): the engine needs
+     * `processes[]`, `environment.configurationCache`, a per-build `jdk∧ksp` join,
+     * `excludedTaskNames`, and `extensions` that no normalized rollup column carries.
+     */
+    override fun windowPayloads(
+        projectId: String,
+        days: Int,
+        cap: Int,
+        nowMs: Long,
+        projectKey: String?,
+    ): List<BuildPayload> = recentPayloads(projectId, days, nowMs, projectKey, cap)
 
     override fun flaky(
         projectId: String,
