@@ -49,6 +49,10 @@ def pull(**changes):
     }
 
 
+QUALIFIED = (0, "deploy=true\n")
+REJECTED = (0, "deploy=false\n")
+
+
 class QualifyGateTest(unittest.TestCase):
     def setUp(self):
         match = re.search(
@@ -100,7 +104,7 @@ class QualifyGateTest(unittest.TestCase):
         if fails:
             (self.stub / f"{name}.exit").touch()
 
-    def qualifies(self):
+    def run_gate(self):
         output = self.stub / "output"
         output.write_text("")
         (self.stub / "calls").unlink(missing_ok=True)
@@ -121,14 +125,14 @@ class QualifyGateTest(unittest.TestCase):
         )
         self.assertNotIn("unexpected gh call", result.stderr)
         self.log = result.stdout + result.stderr
-        return "deploy=true" in output.read_text()
+        return result.returncode, output.read_text()
 
     def test_one_reviewed_pull_request_qualifies(self):
-        self.assertTrue(self.qualifies(), self.log)
+        self.assertEqual(self.run_gate(), QUALIFIED, self.log)
 
     def test_unrelated_pull_requests_are_ignored(self):
         self.answer("pulls", [pull(number=8, base={**pull()["base"], "ref": "other"}), pull()])
-        self.assertTrue(self.qualifies(), self.log)
+        self.assertEqual(self.run_gate(), QUALIFIED, self.log)
 
     def test_anything_but_one_qualifying_pull_request_is_rejected(self):
         one = json.dumps([pull()])
@@ -148,14 +152,14 @@ class QualifyGateTest(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 self.answer("pulls", answer)
-                self.assertFalse(self.qualifies(), self.log)
+                self.assertEqual(self.run_gate(), REJECTED, self.log)
                 self.assertEqual((self.stub / "calls").read_text().strip(), "5")
 
     def test_association_lag_and_failed_calls_are_retried(self):
         self.answer("pulls.1", [])
         self.answer("pulls.2", "", fails=True)
         self.answer("pulls.3", "not json")
-        self.assertTrue(self.qualifies(), self.log)
+        self.assertEqual(self.run_gate(), QUALIFIED, self.log)
         self.assertEqual((self.stub / "calls").read_text().strip(), "4")
 
     def test_a_failed_call_never_qualifies(self):
@@ -163,12 +167,17 @@ class QualifyGateTest(unittest.TestCase):
             with self.subTest(name):
                 marker = self.stub / f"{name}.exit"
                 marker.touch()
-                self.assertFalse(self.qualifies(), self.log)
+                code, output = self.run_gate()
                 marker.unlink()
+                if name == "pulls":  # retried, then a clean rejection
+                    self.assertEqual((code, output), REJECTED, self.log)
+                else:  # the job turns red instead of quietly skipping a release
+                    self.assertNotEqual(code, 0, self.log)
+                    self.assertEqual(output, "", self.log)
 
     def test_a_missing_label_is_rejected(self):
         self.answer("labels", "deploy-review-later\n")
-        self.assertFalse(self.qualifies(), self.log)
+        self.assertEqual(self.run_gate(), REJECTED, self.log)
 
 
 if __name__ == "__main__":

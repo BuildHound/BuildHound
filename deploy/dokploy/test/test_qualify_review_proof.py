@@ -105,6 +105,12 @@ class QualifyReviewProofTest(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertNotEqual(self.validate({**self.proof(), field: value}).returncode, 0)
 
+    def test_embedded_validator_rejects_malformed_deployment_identifiers(self):
+        for field in ("composeId", "deploymentId"):
+            for value in ("", "a/b", "a b", "id\n", "x" * 129):
+                with self.subTest(field=field, value=value):
+                    self.assertNotEqual(self.validate({**self.proof(), field: value}).returncode, 0)
+
     def test_embedded_validator_rejects_a_malformed_digest_that_matches_its_image(self):
         for image in ("server", "site"):
             for digest in ("latest", "sha256:" + "1" * 63, "sha256:" + "1" * 64 + "\n"):

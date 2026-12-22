@@ -57,6 +57,19 @@ stay, because `review-environment.yml` looks both up by name.
 13. Server: one helper for the four copies of the window-payload query, and one route helper for
     the repeated rollup routes. The helper enforces read scope and tenant.
 
+## Changed while building and reviewing
+
+- **`buildhound-report` tests run on JDK 21** instead of the toolchain's 26. The report is embedded
+  in the plugin, so it shares the convention that tests on the oldest JDK consumers run.
+- **The deploy gate got stricter than step 9 asked.** It accepts exactly one JSON array of pull
+  requests, no longer hides a failed label lookup, and checks the deployment identifiers in the
+  proof. `test_qualify_gate.py` runs the real shell against a stubbed `gh`.
+- **The nightly health check** (step 8) requires HTTPS, status 200 and the ingest server's own JSON.
+  The public site also answers 200 on `/health`. It does not check the ingest token.
+- **`.dockerignore`** (step 7) also keeps `.env*` and `local.properties` out of every context.
+- **Upgrade note:** `.gradle/buildhound/test-locations.jsonl` is no longer read or written, and an
+  existing copy can be deleted.
+
 ## Out of scope, and why
 
 - **Deduplicating `deploy-staging` / `deploy-production`, and the `deploy/dokploy` client.** Real
