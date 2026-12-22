@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
 
 /**
  * Per-project configuration-time sidecar (plan 052): one JSON object per file, one file per project,
- * mirroring [ArtifactRecordIo] (wire encode/parse) + [TestLocationSidecar] (durable file channel).
+ * mirroring [ArtifactRecordIo] (wire encode/parse).
  *
  * It exists because the two `gradle.lifecycle.beforeProject`/`afterProject` [IsolatedAction]s cannot
  * share mutable in-process state with each other or with the finalizer (research §F2 narrowing 2):
@@ -21,7 +21,7 @@ import kotlinx.serialization.json.put
  * One file per project means concurrent per-project writes under parallel/isolated-projects execution
  * never contend for the same file.
  *
- * The write is a side effect, never a configuration-cache *input* (the [TestLocationSidecar] contract):
+ * The write is a side effect, never a configuration-cache *input*:
  * it only ever `mkdirs`+`writeText`, and never reads back what it wrote at configuration time. Gradle-free
  * (`java.io.File` only, no `org.gradle.*` type) so it unit-tests without the Gradle API on the classpath.
  */

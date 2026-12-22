@@ -152,7 +152,7 @@ class JUnitXmlDisabledFunctionalTest {
         assertEquals(
             listOf(":test"),
             readPayload().testTelemetry?.xmlDisabledTasks,
-            "the durable sidecar replays the disabled flag on a CC hit, when whenReady never runs",
+            "the finalizer parameter replays the disabled flag on a CC hit, when whenReady never runs",
         )
     }
 
