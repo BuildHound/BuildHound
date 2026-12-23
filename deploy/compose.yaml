@@ -69,7 +69,7 @@ services:
   db:
     # Digest-pinned (plan 042): the tag is for humans, the @sha256 makes it immutable. Refresh with
     # `docker buildx imagetools inspect timescale/timescaledb:latest-pg16` when bumping.
-    image: timescale/timescaledb:latest-pg16@sha256:ba149561ad4ddff5940d6eb0a0df60aefd1355cee1a450928f271267038fc888
+    image: timescale/timescaledb:latest-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
     environment:
       POSTGRES_DB: "buildhound"
       POSTGRES_USER: "buildhound"
