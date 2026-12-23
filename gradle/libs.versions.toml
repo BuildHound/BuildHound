@@ -1,5 +1,5 @@
 [versions]
-detekt = "2.0.0-alpha.6"
+detekt = "2.0.0-alpha.8"
 kotlin = "2.5.0"
 # The Kotlin stdlib embedded in Gradle 8.14, the support floor. Only bump it with that floor (plan 113).
 kotlin-embedded-stdlib = "2.0.21"
