@@ -114,7 +114,7 @@ class InternalAdaptersCollector : BuildHoundExtensionContributor {
                 droppedTasks = droppedTasks,
                 deprecations = deprecations,
                 logWarnings = logWarnings,
-                droppedWarnings = acc.droppedWarnings.get(),
+                droppedWarnings = acc.droppedDeprecations.get() + acc.droppedLogWarnings.get(),
             )
         return BuildHoundJson.payload.encodeToJsonElement(
             InternalAdaptersPayload.serializer(),

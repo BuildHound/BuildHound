@@ -25,6 +25,12 @@ daemon-static toggles keep the **previous build's** values. Reachable sequence i
    → the still-registered listener captures WARN lines → `extensions.internalAdapters` is emitted for a
    build whose own configuration consented to nothing.
 
+> **Correction (2026-12-24).** This exact sequence cannot hit: Gradle keeps one entry per cache key and
+> replaces it when the `-P` value changes, so build 3 misses, and the `@Disabled` test's "Reusing
+> configuration cache" assertion could never have passed. The bug is reachable when build 2 requests
+> *different tasks*, which gives it its own entry. The tests use that shape, and they fail with the fix
+> removed.
+
 Captured text is still scrubbed (no raw secret/PII leak), so this is a **consent-model** edge, not a
 data-exposure bug. It pre-existed for the warning catchers (plan 044's daemon-static toggles) and plan
 074 **widened** it: bundling means the victim build only needs `dev.buildhound` applied (not a second

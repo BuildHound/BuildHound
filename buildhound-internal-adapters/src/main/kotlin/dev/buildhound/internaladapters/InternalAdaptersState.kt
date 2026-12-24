@@ -74,13 +74,34 @@ object InternalAdaptersState {
         perFileHashes.set(perFile)
         // Toggles are read here (config time) not at apply(): the `buildhound { internalAdapters {} }`
         // DSL block runs after apply() returns, so the user's value isn't set at apply. Daemon-static,
-        // so they persist across CC hits (the DSL value doesn't change between builds) — like perFileHashes.
+        // so they persist into a CC-hit build, which corrects them in [settleBuild] (plan 075).
         this.collectCacheOrigins.set(collectCacheOrigins)
         this.collectDeprecations.set(collectDeprecations)
         this.collectLogWarnings.set(collectLogWarnings)
         gradleVersion.set(gradle)
         if (root != null) projectRoot.set(root)
         accumulator.get().edges = edges
+    }
+
+    /**
+     * Applies the finishing build's own toggles at build end (plan 075). The Flow finalizer calls this
+     * on every build, before its `enabled`/`mode` short-circuits, with toggles replayed from the
+     * configuration-cache entry. On a CC hit [configure] did not run, so what was captured up to now
+     * followed the *previous* build's toggles.
+     *
+     * Sets the daemon-static toggles first, then drops the streams this build did not enable, so the
+     * collector can only emit data this build consented to. On a CC miss both steps are no-ops, because
+     * [configure] already applied the same values.
+     */
+    fun settleBuild(collectCacheOrigins: Boolean, collectDeprecations: Boolean, collectLogWarnings: Boolean) {
+        this.collectCacheOrigins.set(collectCacheOrigins)
+        this.collectDeprecations.set(collectDeprecations)
+        this.collectLogWarnings.set(collectLogWarnings)
+        accumulator.get().retain(
+            cacheOrigins = collectCacheOrigins,
+            deprecations = collectDeprecations,
+            logWarnings = collectLogWarnings,
+        )
     }
 
     fun setProjectRoot(root: String?) = projectRoot.set(root)
@@ -140,20 +161,42 @@ class Accumulator {
     val deprecations: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val logWarnings: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Distinct warnings seen past the per-stream cap (plan 019 "truncate + count"). */
-    val droppedWarnings: AtomicInteger = AtomicInteger(0)
+    /**
+     * Distinct warnings seen past the cap (plan 019 "truncate + count"), counted per stream so that
+     * discarding one stream discards its drops too (plan 075).
+     */
+    val droppedDeprecations: AtomicInteger = AtomicInteger(0)
+    val droppedLogWarnings: AtomicInteger = AtomicInteger(0)
 
-    fun addDeprecation(message: String) = addBounded(deprecations, message)
+    fun addDeprecation(message: String) = addBounded(deprecations, droppedDeprecations, message)
 
-    fun addLogWarning(message: String) = addBounded(logWarnings, message)
+    fun addLogWarning(message: String) = addBounded(logWarnings, droppedLogWarnings, message)
+
+    /** Drops every stream whose flag is false; see [InternalAdaptersState.settleBuild]. */
+    fun retain(cacheOrigins: Boolean, deprecations: Boolean, logWarnings: Boolean) {
+        if (!cacheOrigins) {
+            byPath.clear()
+            taskPathOf.clear()
+            parentOf.clear()
+            edges = emptyMap()
+        }
+        if (!deprecations) {
+            this.deprecations.clear()
+            droppedDeprecations.set(0)
+        }
+        if (!logWarnings) {
+            this.logWarnings.clear()
+            droppedLogWarnings.set(0)
+        }
+    }
 
     // A **soft** cap: contains/size/add are not one atomic step, so concurrent build-op threads may
     // overshoot MAX_WARNINGS by a few or double-count a drop near the boundary. Deliberate — the set is
     // idempotent, the overshoot is small and bounded, and a warning count is diagnostic, not a hard
     // invariant; a lock on every WARN event would cost more than it is worth.
-    private fun addBounded(target: MutableSet<String>, message: String) {
+    private fun addBounded(target: MutableSet<String>, dropped: AtomicInteger, message: String) {
         if (target.contains(message)) return // dedup: a repeat is not a new distinct warning
-        if (target.size >= Caps.MAX_WARNINGS) { droppedWarnings.incrementAndGet(); return }
+        if (target.size >= Caps.MAX_WARNINGS) { dropped.incrementAndGet(); return }
         target.add(message)
     }
 

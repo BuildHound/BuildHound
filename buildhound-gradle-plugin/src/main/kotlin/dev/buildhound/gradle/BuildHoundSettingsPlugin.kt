@@ -12,6 +12,7 @@ import org.gradle.api.flow.FlowProviders
 import org.gradle.api.flow.FlowScope
 import org.gradle.api.initialization.Settings
 import org.gradle.api.logging.Logging
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.testing.Test
 import org.gradle.build.event.BuildEventsListenerRegistry
@@ -655,6 +656,23 @@ constructor(
         flowScope.always(TelemetryFinalizerAction::class.java) { spec ->
             spec.parameters.enabled.set(extension.enabled)
             spec.parameters.mode.set(extension.mode)
+            // Same effective toggles as the `whenReady` wiring above; see the parameters' KDoc.
+            val adapterToggle = { toggle: Provider<Boolean> ->
+                settings.providers.provider {
+                    extension.enabled.get() &&
+                        extension.mode.get() != TelemetryMode.DISABLED &&
+                        toggle.get()
+                }
+            }
+            spec.parameters.collectCacheOrigins.set(
+                adapterToggle(extension.internalAdapters.collectCacheOrigins)
+            )
+            spec.parameters.collectDeprecations.set(
+                adapterToggle(extension.internalAdapters.collectDeprecations)
+            )
+            spec.parameters.collectLogWarnings.set(
+                adapterToggle(extension.internalAdapters.collectLogWarnings)
+            )
             spec.parameters.tags.set(extension.tags)
             spec.parameters.collector.set(collector)
             // AGP/KGP/KSP versions (plan 046): a finalizer parameter (not a collector service

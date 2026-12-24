@@ -17,6 +17,7 @@ import dev.buildhound.commons.payload.TaskExecution
 import dev.buildhound.commons.payload.TaskOutcome
 import dev.buildhound.commons.payload.TestTelemetryInfo
 import dev.buildhound.report.ReportAssets
+import dev.buildhound.internaladapters.InternalAdaptersState
 import java.io.File
 import java.util.ServiceLoader
 import kotlinx.serialization.json.Json
@@ -50,6 +51,17 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
         @get:Input val mode: Property<TelemetryMode>
 
         @get:Input val tags: MapProperty<String, String>
+
+        /**
+         * This build's effective `internalAdapters {}` toggles, already combined with the master
+         * switch (plan 075). Flow-action parameters because these replay from the CC entry on a hit,
+         * where the `whenReady` wiring that normally sets the toggles does not run.
+         */
+        @get:Input val collectCacheOrigins: Property<Boolean>
+
+        @get:Input val collectDeprecations: Property<Boolean>
+
+        @get:Input val collectLogWarnings: Property<Boolean>
 
         @get:ServiceReference val collector: Property<TaskEventCollector>
 
@@ -239,6 +251,14 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
             // Consume the heuristic mark first, unconditionally: a stale mark would make
             // the next build in this daemon misreport its CC state.
             val execution = DaemonState.executionRan()
+            // Settle the internal-adapters toggles before any short-circuit (plan 075): a disabled
+            // build must also discard what a listener left by an earlier opted-in build captured, or
+            // a later enabled build would emit it. Module state only; links no internal Gradle type.
+            InternalAdaptersState.settleBuild(
+                collectCacheOrigins = parameters.collectCacheOrigins.getOrElse(false),
+                collectDeprecations = parameters.collectDeprecations.getOrElse(false),
+                collectLogWarnings = parameters.collectLogWarnings.getOrElse(false),
+            )
             // Drain (read-then-clear) the per-project config-timings sidecar next, also
             // unconditionally — before the enabled/mode short-circuits and regardless of CC state
             // (052 review fix). The beforeProject/afterProject writer is gated only by the
