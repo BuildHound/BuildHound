@@ -6,9 +6,10 @@
 # Best practices applied (docs/architecture.md §OCI): multi-stage build, JRE-only runtime,
 # non-root user, OCI annotations, no secrets in layers. Base images are **digest-pinned** (plan 042):
 # the tag stays for humans, the @sha256 makes the base immutable. Refresh the digest (and re-scan) when
-# bumping — resolve with `docker buildx imagetools inspect eclipse-temurin:25-jre-jammy`.
+# bumping — resolve with `docker buildx imagetools inspect eclipse-temurin:<tag>` for all three:
+# 25-jdk-jammy, 21-jdk-jammy and 25-jre-jammy. Dependabot does not watch this file.
 
-FROM eclipse-temurin:26-jdk-jammy@sha256:96507b1bd5db0c371b6695ac868924f2f058e64b73110ce073d7002985c61cbd AS build
+FROM eclipse-temurin:25-jdk-jammy@sha256:511b1bc3d37a73f53a66a5bb38f15ec4564214eb4db3ecc3dad364352e7429e5 AS build
 
 # The Gradle daemon JVM (gradle/gradle-daemon-jvm.properties, toolchainVersion=21) — digest-pinned
 # and copied, never downloaded. See the note above the priming RUN.
@@ -23,26 +24,24 @@ COPY buildhound-build-logic/ buildhound-build-logic/
 COPY buildhound-commons/build.gradle.kts buildhound-commons/
 COPY buildhound-server/build.gradle.kts buildhound-server/
 COPY buildhound-report/build.gradle.kts buildhound-report/
-# No -Pbuildhound.toolchain override (plan 111): this module targets release 25, which a JDK 21
-# toolchain cannot produce. The build base is a JDK 26, which satisfies the module's toolchain.
+# -Pbuildhound.toolchain=25: the server targets release 25 (plan 111), so the LTS JDK that is the
+# build base can compile it. The repo default, JDK 26, has no Adoptium support after Sep 2026.
 #
 # TWO Java installations are needed here, and missing the second one broke CI once:
-#   * the JDK 26 build base   -> satisfies the module's `jvmToolchain` (compiles to release 25)
-#   * a JDK 21 at /opt/java/jdk21 -> satisfies gradle/gradle-daemon-jvm.properties, which pins
-#     the Gradle DAEMON JVM at 21 repo-wide. On main the build base WAS a JDK 21, so this was
-#     invisible; any base bump exposes it, and Gradle then fetches a ~200 MB JDK from an
-#     api.foojay.io redirect that carries no checksum — an unverified binary that becomes the
-#     JVM compiling the shipped artifact. Copying it from a digest-pinned image keeps the whole
-#     build offline and immutable (security review).
+#   * the JDK 25 build base   -> satisfies the module's `jvmToolchain`
+#   * a JDK 21 at /opt/java/jdk21 -> satisfies gradle/gradle-daemon-jvm.properties, which pins the
+#     Gradle DAEMON JVM at 21 repo-wide. Without it Gradle fetches a JDK from an api.foojay.io
+#     redirect that carries no checksum, and that JDK would compile the shipped artifact.
 #
 # auto-download=false is the guard that keeps it that way: if either installation ever stops
 # matching, the build fails loudly instead of silently reaching for foojay. Note this failure
 # hides behind the BuildKit cache mount — a warm cache serves a previously-provisioned JDK, so
-# a green rebuild proves nothing. Verify base-image changes with `docker build --no-cache`.
+# a green rebuild proves nothing. The mount therefore has its own id, so no JDK provisioned before
+# this guard existed can be reused; give it a new id if auto-download is ever switched on again.
 # The BuildKit cache mount keeps the Gradle user home (dependency downloads, wrapper
 # dist) across builds even when these layers invalidate; requires BuildKit/buildx.
-RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
-    ./gradlew --no-daemon -Dorg.gradle.java.installations.auto-download=false \
+RUN --mount=type=cache,id=gradle-no-jdk-download,target=/root/.gradle,sharing=locked \
+    ./gradlew --no-daemon -Pbuildhound.toolchain=25 -Dorg.gradle.java.installations.auto-download=false \
         -Dorg.gradle.java.installations.paths=/opt/java/jdk21 \
         :buildhound-server:dependencies --quiet > /dev/null || true
 
@@ -55,8 +54,8 @@ COPY buildhound-server/ buildhound-server/
 # by the /health smoke test).
 COPY buildhound-report/ buildhound-report/
 COPY docs/api/openapi.yaml docs/api/openapi.yaml
-RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
-    ./gradlew --no-daemon -Dorg.gradle.java.installations.auto-download=false \
+RUN --mount=type=cache,id=gradle-no-jdk-download,target=/root/.gradle,sharing=locked \
+    ./gradlew --no-daemon -Pbuildhound.toolchain=25 -Dorg.gradle.java.installations.auto-download=false \
         -Dorg.gradle.java.installations.paths=/opt/java/jdk21 \
         :buildhound-server:installDist
 

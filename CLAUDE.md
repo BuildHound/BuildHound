@@ -30,7 +30,7 @@ CI assets. Apache-2.0.
 - `buildhound-report` — standalone HTML artifact (zero network — enforced by test), embedded
   into the plugin at build time.
 - `buildhound-build-logic` — included build with the convention plugins every module applies
-  (toolchain, Java 21 floor, detekt, JUnit). Shared build configuration goes here, not in modules.
+  (toolchain, Java release, detekt, JUnit). Shared build configuration goes here, not in modules.
 - `buildhound-ci-assets` — deliberately **not** a Gradle module: Azure YAML template, shell
   metric CLI.
 

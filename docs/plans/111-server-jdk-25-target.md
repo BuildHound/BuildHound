@@ -32,16 +32,20 @@ Both are partially superseded here — for `buildhound-server` only.
 - **The Gradle plugin, `buildhound-commons`, `buildhound-report`, `buildhound-internal-adapters`
   and the addons stay at 21.** Commons is the plugin's contract and report is embedded into the
   plugin at build time; raising either would raise the consumer floor, which the request excludes.
-  A JVM-26 consumer reading JVM-21 producers is allowed by Gradle's `org.gradle.jvm.version`
+  A JVM-25 consumer reading JVM-21 producers is allowed by Gradle's `org.gradle.jvm.version`
   attribute, so nothing else has to move.
 - **`buildhound-mcp` stays at 21.** It is a stdio server run on the *user's* JVM, not backend
   infrastructure — bumping it would make JDK 26 a user requirement. Flagged rather than assumed;
   a one-line follow-up if the owner wants it.
 - No Ktor/Kotlin/dependency upgrades ride along, no source changes, no JDK 26 language features
   adopted in this plan.
-- `deploy/compose.yaml` and the Dokploy stacks consume the built image by tag — unchanged.
+- `deploy/compose.yaml` consumes the built image and is unchanged. The two Dokploy stacks are **not**:
+  their server healthcheck moves from `curl` to a bash probe, because the JRE 25 image has no `curl`.
 
 ## Design
+
+> Written for the original JDK 26 target and the build layout before plan 112. Superseded where it
+> differs from "Port onto plan 112" below; kept as the record of the first design.
 
 - `buildhound-server/build.gradle.kts`: the four version pins above. `buildhound.toolchain` stays
   the local escape hatch, but the escape hatch now has a **floor of 26** for this module — setting
@@ -65,13 +69,13 @@ Both are partially superseded here — for `buildhound-server` only.
 No new tests — this is a compilation-target change, and the existing server suite is the
 regression net. Verification is empirical and must prove the target actually moved:
 
-1. **Class-file major version** of a compiled server class before/after (21 ⇒ 65; 26 ⇒ expected 70,
+1. **Class-file major version** of a compiled server class before/after (21 ⇒ 65; 25 ⇒ 69,
    confirmed by reading the byte, not asserted from memory). `./gradlew build` passing does **not**
    prove this on its own.
 2. `docker build -f buildhound-server/Dockerfile -t buildhound-server .` from the repo root — the
    step that can fail on toolchain resolution inside the image.
 3. `docker run` + `/health` and the resource routes the `server-image` job smoke-tests — proves
-   JRE 26 runs 26 bytecode end to end.
+   JRE 25 runs 25 bytecode end to end.
 4. Full `./gradlew build` — proves plugin/commons/report/adapters are untouched and still 21.
 
 ## Risks
@@ -88,9 +92,9 @@ regression net. Verification is empirical and must prove the target actually mov
 - **JDK 26 is not an LTS release.** Adoptium's roadmap ends Temurin 26 support in **Sep 2026**;
   21 runs to at least Dec 2029 and 25 (LTS) to at least Sep 2031. Combined with the scanner gap
   above, an unpatched JVM CVE after Sep 2026 would be both unfixable upstream and invisible in CI.
-  Owner decision required — see the PR discussion.
+  **Resolved:** the owner chose 25 LTS.
 - **Split floors are a footgun**: a future contributor moving code between commons and server can
-  now introduce a 26-only API into a 21 module. The javac `options.release` pin on each module is
+  now introduce a 25-only API into a 21 module. The `-Xjdk-release` pin on each module is
   the guard that makes that a compile error rather than a runtime `NoSuchMethodError`.
 - No schema, payload, endpoint, or data-collection change — §3.2 review surface is limited to the
   base image and the build config.
@@ -128,9 +132,15 @@ used for any future base bump:
 Plan 112 moved module setup into convention plugins, so the version pins no longer live in
 `buildhound-server/build.gradle.kts`. The Java release is now one argument to
 `buildhoundJvmRelease()`: `buildhound.kotlin-jvm` passes 21, the new `buildhound.kotlin-jvm-server`
-passes 25, and both build on `buildhound.kotlin-jvm-base`. The Design section above describes the
-original, pre-112 layout and the JDK 26 target it was first written for. The three base-image
-digests were refreshed to their December versions.
+passes 25, and both build on `buildhound.kotlin-jvm-base`. 
+Changes made during the port, from its review round:
+
+- The image build compiles on `25-jdk-jammy` with `-Pbuildhound.toolchain=25`, not on JDK 26, whose
+  Adoptium support ended in September 2026. The JDK 21 copy for the Gradle daemon stays.
+- The Gradle cache mount has a new id. `--no-cache` does not clear a cache mount, so rule 1 above is
+  not enough on a machine that ran an unguarded build.
+- The CI smoke test runs the healthcheck of both Dokploy stacks inside the image.
+- All three base-image digests were resolved again on 2026-12-24.
 
 ## Exit criteria
 
