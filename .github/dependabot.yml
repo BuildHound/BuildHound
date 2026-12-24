@@ -21,6 +21,10 @@ updates:
       # Majors stay separate PRs, so a breaking one cannot hold up the rest.
       gradle:
         update-types: ["minor", "patch"]
+    ignore:
+      # Shadow 9.3+ needs Gradle 9, but the plugin build supports Gradle 8.14.
+      - dependency-name: "com.gradleup.shadow"
+        versions: [">=9.3.0"]
   - package-ecosystem: "docker-compose"
     directories:
       - "/deploy"
