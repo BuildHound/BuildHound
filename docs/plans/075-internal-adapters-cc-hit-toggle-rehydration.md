@@ -45,28 +45,48 @@ configuration-time hook that runs on a CC hit (the whole configuration is replay
 - The fix must carry the current build's toggle **intent** through CC-surviving state and re-apply it at
   **execution time**, before any build op the listener cares about.
 
-## 4. Candidate design (to be validated)
+## 4. Design (validated 2026-12-24; replaces the service-parameter candidate)
 
-Bake the three capture toggles into a CC-tracked provider on the existing `TaskEventCollector`
-`BuildService` parameters (they are plain booleans, CC-safe, and already resolved at config time on a
-miss / replayed on a hit). On **every** build — including a CC hit — have the service, at
-instantiation, call `InternalAdaptersState.configure(...)`-equivalent to set the daemon-static toggles
-to *this* build's intent before the listener acts. Open questions the plan must resolve before coding:
+The original candidate was to carry the toggles as `TaskEventCollector` service parameters and apply
+them when the service is instantiated. **That does not work.** A probe build on Gradle 9 shows the
+service is created lazily on the build-event listener thread when the first task *finishes*, on both a
+configuration-cache store and a hit. The first task's log lines and cache operations would already have
+been captured under the previous build's toggles, and the pinned scenario has only one task.
 
-- **Timing:** is the `TaskEventCollector` service instantiated before the first `SnapshotTaskInputs` /
-  cache build-op fires? If not, the earliest ops on a hit would still see the stale toggle — quantify
-  and decide whether that residual is acceptable or needs a different execution-time seam.
-- **Config-phase WARN lines:** on a CC hit there is no configuration phase, so config-phase WARN capture
-  is moot for hits — confirm.
-- **CC-safety:** adding a service parameter must not change the CC key in a way that defeats reuse; the
-  plugin's functional CC-reuse assertions must stay green.
+The Flow finalizer is the seam that works: it runs on every build, and its parameters are stored in the
+configuration-cache entry, so on a hit it receives the toggles of the build that is actually running.
+
+1. `TelemetryFinalizerAction.Parameters` gains the three effective toggles (each already combined with
+   the master switch, as in `whenReady`).
+2. The finalizer's first step, **before** the `enabled`/`mode` short-circuits, calls
+   `InternalAdaptersState.settleBuild(...)`. It sets the daemon-static toggles to this build's intent,
+   then drops every captured stream this build did not enable. The collector afterwards can only emit
+   consented data, and a disabled build leaves no rows behind for a later one.
+3. The dropped-warning count is split per stream, so a retained stream never reports drops from a
+   discarded one.
+
+`settleBuild` touches only module state, so no internal Gradle type is linked for an all-off build.
+
+**What this guarantees, precisely:** no build's payload contains a stream that build did not enable.
+Until its finalizer runs, an all-off hit following a toggle-on build can still hold captured rows in
+daemon memory; they are discarded there and never serialized.
+
+**Accepted trade-off:** after an all-off build, a toggle-on build that *hits* the cache captures nothing,
+because nothing can re-arm the listener before its first task. Its own finalizer re-arms the toggles, so
+the next build captures again. Today the same loss follows an all-off cache miss and lasts until the next
+miss, so this is an improvement there and a one-build loss after an all-off hit. Losing a diagnostic
+sample is preferred over holding data without consent.
 
 ## 5. Test strategy
 
 - Un-`@Disable` the pinned scenario test and make it pass (the acceptance criterion).
 - Keep `capture survives a configuration-cache store then reuse (same toggle state)` green — the fix
   must not break legitimate same-state CC-hit capture.
-- A CC-reuse assertion proving the new service parameter adds no CC input that defeats reuse.
+- The un-disabled scenario asserts "Reusing configuration cache", so the new finalizer parameters add no
+  input that defeats reuse.
+- Functional: a disabled CC-hit build after a toggle-on build leaves no rows for a later enabled build.
+- Functional: a toggle-on hit after an all-off build re-arms capture for the build after it.
+- Unit: `settleBuild` drops exactly the streams that are off, including their drop counts.
 
 ## 6. Exit criteria
 
