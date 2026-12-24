@@ -104,6 +104,12 @@ promotion in the decision log — the same promote-or-defer discipline as the ma
 > before that reported success in ~17 s **without running the benchmark**, so no historical green
 > on this job is evidence of anything.
 
+> **Update (2026-12-25, plan 118): the probe cost is fixed, but the budget is not yet re-measured on
+> the reference runner.** Locally the finalizer axis fell from 590 ms with one live JVM (2361 ms with
+> five) to 101 ms with two. That is inside the 150 ms cap. The remaining fixed cost also counts against
+> the configuration (40 ms) and per-task (5 %) axes, which may therefore still breach. Run the job on
+> demand before un-parking it.
+
 ## Reading the artifact
 
 Each CI run publishes `overhead-table.md` (the verdict table) and both `benchmark.csv` files. A
