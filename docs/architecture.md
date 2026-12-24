@@ -182,16 +182,17 @@ These are the rules every plugin change is reviewed against:
    not a file read), so discovery stays CC-safe and no report file becomes a fingerprint input.
 
 10. **Plugin-classpath code runs on Gradle's embedded Kotlin stdlib.** The compiler
-    ships stdlib 2.4 but Gradle 8.14 runs plugins on its embedded 2.0 stdlib, so a
-    newer-stdlib API compiles fine and throws `NoSuchMethodError` at runtime (found
+    ships stdlib 2.5 but Gradle 8.14 runs plugins on its embedded 2.0 stdlib, so a
+    newer-stdlib API would compile fine and throw `NoSuchMethodError` at runtime (found
     when a 2.4-only `sequenceOf` overload broke CI detection). `buildhound-commons`,
-    the plugin, and `buildhound-report` pin `apiVersion = 2.0` (the embedded stdlib of
-    the oldest supported Gradle); bump it only when the support floor moves. The pin
-    does NOT cover prebuilt dependencies (kotlinx-serialization declares stdlib 2.2) —
-    only running the test suite on the floor Gradle does, so CI keeps a floor job.
-    Shelf life: Kotlin 2.4 already deprecates `apiVersion 2.0`; when a future KGP drops
-    it, the response is raising the Gradle floor to 9.x and moving the pin to 2.2 —
-    the CI floor job survives that transition and remains the true backstop.
+    the plugin, `buildhound-report` and the other embedded modules therefore compile their
+    main code against stdlib **2.0.21**, the one Gradle 8.14 embeds (`kotlin-embedded-stdlib`
+    in the version catalog): a newer API does not resolve. Bump it only when the support
+    floor moves. `apiVersion` used to do this job, but Kotlin 2.5 dropped 2.0, so it is now
+    2.2, the lowest accepted value, and is not the guard (plan 113).
+    The guard does NOT cover prebuilt dependencies (kotlinx-serialization declares a newer
+    stdlib) or helpers the compiler calls on its own — only running the test suite on the
+    floor Gradle does, so CI keeps a floor job.
 
 11. **Every subprocess gets a bounded wait.** Rule 3's "never fail a build" includes
     "never hang one": a stuck child (git fsmonitor, network worktree, credential
@@ -297,7 +298,7 @@ These are the rules every plugin change is reviewed against:
    repo. No hardcoded versions in build scripts.
 5. **Shared build configuration lives in the included build `buildhound-build-logic`** (plan 112):
    `buildhound.kotlin-jvm` (server, MCP), `buildhound.gradle-embedded` (code that runs inside the
-   consumer's Gradle: Kotlin API 2.0, tests on JDK 21) and `buildhound.kotlin-multiplatform`
+   consumer's Gradle: compiled against Kotlin stdlib 2.0.21, tests on JDK 21) and `buildhound.kotlin-multiplatform`
    (commons). They own the toolchain, the Java 21 floor, detekt and the JUnit wiring; a module's
    script holds only what is specific to it. The included build compiles with Gradle's *embedded*
    Kotlin, so check changes to it on the 8.14 floor. It is not called `build-logic`, because the
@@ -547,4 +548,5 @@ consumed verbatim by plans 037 (quarantine) and 040 (sharding):
 | 2026-08-14 | **A lost build's start marker survives a skipped upload when the cause is a server-configuration gap (plan 110), reversing plan 033's "the marker's job ends once the payload is on disk".** `reconcileStartMarkers` deleted the marker whenever `routeInterruptedBuild` returned, so an interrupted build reconciled by a build with no server was never published — not even by a later build that had one. `UploadGate.Decision.Skip` now carries a typed `Cause` plus `retryWhenServerConfigured`, and only the latter retains the marker. It is true only when a server gap was the **sole** blocker: `decide` reports the first blocker and the server check precedes the mode rules, so in the offline default a `LOCAL` build with no opt-in is reported `NO_SERVER` while consent would have refused it too — keying retention on the cause alone retained exactly the builds this rule exists to drop (caught in review, reproduced end-to-end, fixed before merge). Consent and standing-choice skips are never retryable: otherwise a `~/.buildhound/optin` created after the fact would publish a build recorded before consent (spec §3.7). The `interrupted/` mirror is written the first time a marker is visited and reused rather than re-synthesized afterwards, so the retention path costs a read and a pure gate call on the always-on finalizer; `MarkerReconciler`'s existing 20-per-build cap and 14-day TTL bound it. Retained markers re-occupy their reconcile slots, so above 20 live markers the overflow can be TTL-pruned before it is ever mirrored — accepted, since the casualty is a local file nothing reads and publication is unaffected (plan 110 §7). |
 | 2026-12-22 | **CI, build and delivery channels simplified; duplication removed where it could be proven inert (plan 112).** Convention plugins replace seven copies of the module setup, reversing the 2026-07-02 "no `build-logic` yet" row now that its own trigger (module count) is met. The server image is built once per CI run: `review-images.yml` is gone and the advisory scan/SBOM runs as `continue-on-error` steps of `server-image`. `overhead-budget` is its own dispatch-only workflow. The nightly benchmark checks the ingest server once before starting its matrix. The PR #38 proof exception is removed from the promotion gate. | The Portal publication digest is identical before and after the Gradle change, on the same version and JDK, so consumers get the same bytes. The nightly's cells are `continue-on-error`, so a server answering 404 cost about 84 runner-minutes a night behind a green run. The duplicated staging/production deploy jobs stay: they cannot be verified without an approved live deploy. |
 | 2026-12-22 | **Test-result locations use the finalizer's Flow-action parameter; `TestLocationSidecar` and the collector-service parameter are removed (plan 112), superseding the 2026-07-06 sidecar row and the statements in the plan 024/046/053/056 rows that call the sidecar the channel for this data.** | The sidecar's premise, that the file's lifecycle tracks the configuration-cache entry, was wrong: one file served all entries, so storing an entry for another `Test` task made the next hit on `test` report no tests. A functional test reproduces it on the old code. |
+| 2026-12-24 | **Kotlin 2.5.0 without raising the Gradle 8.14 floor** (plan 113). Embedded modules compile their main code against `kotlin-stdlib` 2.0.21 and set `apiVersion` 2.2 | Supersedes the 2026-07-02 `apiVersion` 2.0 pin, which Kotlin 2.5 rejects, and rule 10's earlier plan to raise the floor to 9.x when that happened. Compiling against the embedded stdlib keeps the same protection without dropping consumers on 8.14 |
 *Add a row (or a docs/plans entry) whenever an architectural decision is made or reversed.*

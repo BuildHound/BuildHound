@@ -224,8 +224,8 @@ jobs:
             21
           gradle-version: "8.14.4"
 
-      # The support floor runs Gradle's embedded Kotlin 2.0 stdlib — the apiVersion
-      # pin (architecture §2 rule 10) is only proven by actually testing on it.
+      # The support floor runs Gradle's embedded Kotlin 2.0 stdlib — compiling
+      # against it (architecture §2 rule 10) is only proven by actually testing on it.
       - name: Build on floor Gradle
         run: gradle build
 

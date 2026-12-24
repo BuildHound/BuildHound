@@ -1,6 +1,8 @@
 [versions]
 detekt = "2.0.0-alpha.6"
-kotlin = "2.4.10"
+kotlin = "2.5.0"
+# The Kotlin stdlib embedded in Gradle 8.14, the support floor. Only bump it with that floor (plan 113).
+kotlin-embedded-stdlib = "2.0.21"
 kotlinx-serialization = "1.11.0"
 ktor = "3.5.2"
 logback = "1.6.1"

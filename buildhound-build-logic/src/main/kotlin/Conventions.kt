@@ -28,12 +28,17 @@ internal fun Project.buildhoundToolchain(kotlin: KotlinProjectExtension) {
 /**
  * For code that rides the Gradle settings classpath: it runs on Gradle's *embedded* Kotlin stdlib
  * (2.0 on Gradle 8.14, the support floor), where newer stdlib APIs throw NoSuchMethodError
- * (architecture §2 rule 10). The pin is deliberate, so the compiler's "2.0 is deprecated" advisory
- * is silenced rather than the version bumped.
+ * (architecture §2 rule 10). Main code therefore compiles against that stdlib, so a newer API does
+ * not resolve. `apiVersion` cannot express 2.0 any more; 2.2 is the lowest Kotlin 2.5 accepts, and
+ * its deprecation advisory is silenced because the pin is deliberate.
  */
-internal fun KotlinCommonCompilerOptions.embeddedInGradle() {
-    apiVersion.set(KotlinVersion.KOTLIN_2_0)
-    freeCompilerArgs.add("-Xsuppress-version-warnings")
+internal fun Project.embeddedInGradle(options: KotlinCommonCompilerOptions, compileClasspath: String) {
+    options.apiVersion.set(KotlinVersion.KOTLIN_2_2)
+    options.freeCompilerArgs.add("-Xsuppress-version-warnings")
+    val stdlib = catalog.findVersion("kotlin-embedded-stdlib").get().requiredVersion
+    configurations.named { it == compileClasspath }.configureEach {
+        resolutionStrategy.force("org.jetbrains.kotlin:kotlin-stdlib:$stdlib")
+    }
 }
 
 internal fun Project.buildhoundDetekt() {

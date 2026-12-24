@@ -7,10 +7,9 @@ plugins {
 
 buildhoundToolchain(kotlin)
 buildhoundDetekt()
+embeddedInGradle(kotlin.compilerOptions, "jvmCompileClasspath")
 
 kotlin {
-    compilerOptions { embeddedInGradle() }
-
     jvm {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)

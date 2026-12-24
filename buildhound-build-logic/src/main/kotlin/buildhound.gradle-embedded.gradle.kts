@@ -3,9 +3,7 @@ plugins {
     id("buildhound.kotlin-jvm")
 }
 
-kotlin {
-    compilerOptions { embeddedInGradle() }
-}
+embeddedInGradle(kotlin.compilerOptions, "compileClasspath")
 
 tasks.withType<Test>().configureEach {
     // Tests run on the consumer floor. TestKit also spawns the fixture Gradle on this JVM, and
