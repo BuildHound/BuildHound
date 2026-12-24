@@ -1,0 +1,67 @@
+# 118 — Read the process probe's JVM statistics in-process
+
+## 1. Source
+
+Plan [104](104-machine-specs-and-resource-usage.md) exit criterion 5 is recorded as failed: the
+reference runner measured a finalizer overhead of 591.5 ms against a 150 ms cap. Plan
+[106](implemented/106-overhead-harness-repair.md) §7 isolated the cause to the process probe (plan 029),
+which starts `jps` once and then `jstat -gc`, `jstat -gccapacity`, `jinfo` and `ps` for every Gradle or
+Kotlin JVM on the machine. Three of those are themselves JVMs, so the cost grows with the number of
+live daemons.
+
+## 2. Scope
+
+**In:** the plugin's process probe, its tests, and the overhead documentation.
+
+**Out:** payload schema (same fields, same meaning), the budget caps in `OverheadBudget.DEFAULT` (they
+must not be widened to pass), un-parking the `overhead-budget` job, and the plugin's non-probe cost.
+
+## 3. Design
+
+HotSpot publishes the counters behind `jps` and `jstat` in a memory-mapped file per JVM,
+`<tmp>/hsperfdata_<user>/<pid>`. Reading that file in-process replaces both tools. Checked by hand on
+JDK 21 and 26 with G1, Parallel, Serial and ZGC: the counters equal the `jstat` columns the probe uses,
+including which columns are absent.
+
+- `HsPerfData` parses the file: magic and bounds checked, size capped, a fixed allowlist of counters
+  kept. `sun.rt.javaCommand` is reduced to its main class while parsing, because its arguments can hold
+  secrets (spec §3.7).
+- `PerfDataJvms` lists the current user's live JVMs and maps the counters onto `jstat` column names, so
+  `ProcessParsing`'s pinned heap and GC math is unchanged.
+- **Flags** (max heap, collector, compact headers) cannot change during a JVM's life. The daemon's own
+  come from `HotSpotDiagnosticMXBean`; another JVM's come from one `jinfo`, cached in the daemon by pid
+  plus JVM start time. Only the parsed typed values are cached.
+- **`ps`** runs once for all pids instead of once per pid.
+- **Fallback:** when the running daemon cannot find its own file (perf data disabled, unusual temp
+  directory), the existing `jps`/`jstat` path runs unchanged. The internal fake-`jps` test seam also
+  selects it.
+
+In a warm daemon the probe therefore costs one `ps`.
+
+## 4. Test strategy
+
+- Unit: parse files written by the running JVM; compare against a real `jstat` run; reject truncated,
+  oversized, wrong-magic and symlinked files; assert command arguments are never retained.
+- Unit: collector call counts, so a per-pid subprocess cannot return unnoticed; cache hit, cache miss on
+  pid reuse, and fallback.
+- TestKit: the existing probe suite, including the hung-`jps` case.
+- Overhead harness before and after, on the same machine.
+
+## 5. Risks
+
+- **The file layout is a HotSpot detail**, not a specification. It has been version 2.0 since JDK 1.5,
+  and any mismatch falls back to the tools.
+- **Other users' JVMs:** root's `jps` lists every user's JVMs; this lists only the current user's.
+- **Privacy:** no new field. The file also holds JVM arguments and system properties, which the
+  allowlist never reads.
+- **Never fail, never hang:** regular files only, bounded reads, everything guarded.
+
+## 6. Exit criteria
+
+1. In a warm daemon the probe starts no JVM tool, proven by a test.
+2. Values match `jstat` for the same JVM, proven by a test.
+3. The local before/after harness numbers are recorded here.
+4. Both §3 reviews pass with findings fixed.
+
+Plan 104's criterion 5 closes only if a reference-runner measurement meets the caps. Non-probe cost was
+130–170 ms locally in plan 106, so other axes may still breach afterwards; that would need its own plan.
