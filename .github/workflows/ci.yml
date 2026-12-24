@@ -56,7 +56,7 @@ jobs:
 
       # Runs unit tests, TestKit functional tests, and plugin validation, with the
       # configuration cache enabled (gradle.properties). The plugin's test tasks use
-      # a JDK 21 launcher (plan 011) — the toolchain resolver provisions it.
+      # a JDK 21 launcher (plan 011), pre-installed alongside 26 by `setup-build` (plan 114).
       # The -I flag applies the just-published plugin to this build only (plan 093).
       # Local `gradle build` without -I is unchanged.
       #
@@ -85,7 +85,7 @@ jobs:
           # reads the _DOGFOOD_ names.
           BUILDHOUND_DOGFOOD_SERVER_URL: ${{ secrets.BUILDHOUND_PROD_INGEST_TOKEN != '' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILDHOUND_PROD_SERVER_URL || '' }}
           BUILDHOUND_DOGFOOD_TOKEN: ${{ secrets.BUILDHOUND_PROD_INGEST_TOKEN }}
-        run: gradle build -I .github/buildhound-dogfood.init.gradle.kts
+        run: gradle build -Pbuildhound.test.maxParallelForks=2 -I .github/buildhound-dogfood.init.gradle.kts
 
       # The plugin writes the payload even when the build fails (spec §3.2), so upload it
       # always; plan 094 consumes these artifacts for multi-env publication.
@@ -211,7 +211,8 @@ jobs:
   build-floor:
     name: Build & test (Gradle 8.14 floor)
     # 8.14.4+: KGP requires it when compiling with a JDK 26 toolchain (plan 011).
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # 8 vCPU so 2-fork functionalTest takes this job off the CI critical path (plan 114).
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7
 
@@ -227,7 +228,7 @@ jobs:
       # The support floor runs Gradle's embedded Kotlin 2.0 stdlib — compiling
       # against it (architecture §2 rule 10) is only proven by actually testing on it.
       - name: Build on floor Gradle
-        run: gradle build
+        run: gradle build -Pbuildhound.test.maxParallelForks=2
 
   server-image:
     name: Server OCI image

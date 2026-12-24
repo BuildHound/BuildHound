@@ -148,8 +148,14 @@ class GitHubActionsConnectorTest {
             if (request.url.encodedPath.endsWith("/jobs")) respond("oops", HttpStatusCode.InternalServerError, jsonHeaders)
             else respond(runJson, HttpStatusCode.OK, jsonHeaders)
         }
-        val gha = GitHubActionsConnector(ConnectorHttpClient.create(engine))
+        val recordedDelays = mutableListOf<Long>()
+        val gha = GitHubActionsConnector(ConnectorHttpClient.create(engine) { recordedDelays.add(it) })
         assertNull(gha.fetchRun(ref(), config))
+        assertEquals(4, engine.requestHistory.count { it.url.encodedPath.endsWith("/jobs") })
+        assertEquals(3, recordedDelays.size)
+        assertTrue(recordedDelays[0] in 1_000L..2_000L, recordedDelays.toString())
+        assertTrue(recordedDelays[1] in 2_000L..3_000L, recordedDelays.toString())
+        assertTrue(recordedDelays[2] in 4_000L..5_000L, recordedDelays.toString())
     }
 
     @Test
@@ -159,10 +165,13 @@ class GitHubActionsConnectorTest {
             if (request.url.encodedPath.endsWith("/jobs")) respond("boom", HttpStatusCode.InternalServerError, jsonHeaders)
             else respond(runningRun, HttpStatusCode.OK, jsonHeaders)
         }
-        val gha = GitHubActionsConnector(ConnectorHttpClient.create(engine))
+        val recordedDelays = mutableListOf<Long>()
+        val gha = GitHubActionsConnector(ConnectorHttpClient.create(engine) { recordedDelays.add(it) })
         val run = gha.fetchRun(ref(), config)!! // no conclusion ⇒ a jobs failure is tolerated, not a retry
         assertNull(run.finishedAt)
         assertEquals(5_000L, run.queuedMs)
+        assertEquals(4, engine.requestHistory.count { it.url.encodedPath.endsWith("/jobs") })
+        assertEquals(3, recordedDelays.size)
     }
 
     @Test

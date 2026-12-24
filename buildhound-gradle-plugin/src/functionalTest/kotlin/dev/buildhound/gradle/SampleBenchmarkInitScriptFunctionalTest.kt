@@ -117,7 +117,7 @@ class SampleBenchmarkInitScriptFunctionalTest {
             // previous test's daemon (the same reason the nightly runs one scenario per job).
             .freshDaemon()
             .withEnvironment(neutralCiEnv() + env)
-            .withArguments(*arguments, "-I", initScript().absolutePath, testkitCcFlag())
+            .withArguments(*arguments, "-I", initScript().absolutePath, testkitCcFlag(), "-g", warmEnvGradleUserHome().absolutePath)
 
     @Test
     fun `init script redirects the project's own server config to the injected target`() {

@@ -122,10 +122,9 @@ class UploadFunctionalTest {
 
     @Test
     fun `unreachable server spools and the next build drains`() {
-        // A port from a started-then-stopped server is very likely closed.
-        val deadPort = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-            .also { it.start() }.let { srv -> srv.address.port.also { srv.stop(0) } }
-        setUpProject("http://127.0.0.1:$deadPort", extraDsl = "mode = dev.buildhound.gradle.TelemetryMode.CI")
+        // Privileged port 1 on loopback is never allocated by ephemeral port-0 servers in parallel
+        // forks, avoiding the released-port race while deterministically refusing connections (plan 114).
+        setUpProject("http://127.0.0.1:1", extraDsl = "mode = dev.buildhound.gradle.TelemetryMode.CI")
 
         val firstRun = runner(*ciArgs()).build()
 

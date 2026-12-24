@@ -61,6 +61,9 @@ class LostBuildFunctionalTest {
         GradleRunner.create()
             .withProjectDir(projectDir)
             .withPluginClasspath()
+            // Dedicated per-class daemon dir so this neutral-env suite never shares a daemon with
+            // non-neutral fixtures (plan 114).
+            .withTestKitDir(classTestKitDir)
             // Strips the CI markers *and* every BUILDHOUND_* variable. The second half is
             // load-bearing here: `server.url` carries a ConfigOverrides convention
             // (BUILDHOUND_SERVER_URL), so on a developer machine that exports one, these fixtures
@@ -303,5 +306,9 @@ class LostBuildFunctionalTest {
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome, "a corrupt marker must never fail the build")
         assertFalse(File(startedDir(), "corrupt.json").exists(), "an unparseable marker is dropped, not retried forever")
+    }
+
+    private companion object {
+        val classTestKitDir: File = newClassTestKitDir()
     }
 }

@@ -4,7 +4,9 @@ description: Installs the JDK(s) and the Gradle version this repository builds w
 inputs:
   java-version:
     description: JDK versions, one per line. The last one becomes JAVA_HOME and launches Gradle.
-    default: "26"
+    default: |
+      21
+      26
   gradle-version:
     description: Gradle version provided as `gradle`.
     default: "9.9.4"

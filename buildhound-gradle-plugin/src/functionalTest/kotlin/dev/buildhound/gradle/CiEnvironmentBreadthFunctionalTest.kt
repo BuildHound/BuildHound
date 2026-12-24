@@ -18,7 +18,10 @@ class CiEnvironmentBreadthFunctionalTest {
     lateinit var projectDir: File
 
     private fun runner(vararg arguments: String): GradleRunner =
-        GradleRunner.create().withProjectDir(projectDir).withPluginClasspath().withArguments(*arguments, "--configuration-cache")
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments(*arguments, "--configuration-cache", "-g", warmEnvGradleUserHome().absolutePath)
 
     private fun readPayload(): BuildPayload {
         val file = File(projectDir, "build/buildhound/build-payload.json")
