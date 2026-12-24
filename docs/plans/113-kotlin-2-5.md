@@ -23,7 +23,9 @@ Gradle 8.14 embeds) gives the same protection, because a newer API is then absen
 - `kotlin` 2.4.10 → 2.5.0 in the version catalog.
 - `embeddedInGradle` convention: `apiVersion` 2.0 → 2.2 (the lowest 2.5 accepts), and the main
   compile classpath forced to `kotlin-stdlib` 2.0.21. That version is a catalog entry with no
-  library alias, so Dependabot does not bump it.
+  library alias, so Dependabot does not bump it. The Kotlin jars that `gradleApi()` adds as files
+  are filtered out of that classpath too (review finding: without this, the plugin, the adapters and
+  the sharding addon still saw the running Gradle's newer stdlib).
 - Architecture §2 rule 10, §3 rule 5 and the decision log.
 
 **Out:** the Gradle floor, the other 21 updates in PR #161, and test classpaths (they resolve
@@ -36,9 +38,12 @@ stdlib 2.5; the floor job runs the plugin itself on Gradle's embedded one).
 - The compiler can emit calls to runtime helpers newer than 2.0.21 on its own. Neither the old pin
   nor this one is proof against that; the bytecode check below and the floor job are.
 
+- CodeQL supports Kotlin up to 2.4.2x (2.27.7, 2026-12-14). Its `java-kotlin` analysis fails on 2.5.0
+  until GitHub ships support.
+
 ## Test strategy
 
-1. A probe that uses an API newer than 2.0 must fail to compile in an embedded module.
+1. A probe that uses an API newer than 2.0 must fail to compile in each of the five embedded modules.
 2. Every Kotlin stdlib class and member the embedded modules' bytecode references must exist in
    stdlib 2.0.21.
 3. The full CI matrix, including the Gradle 8.14 floor job.

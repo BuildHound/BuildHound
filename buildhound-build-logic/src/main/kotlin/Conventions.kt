@@ -6,6 +6,7 @@ import org.gradle.jvm.toolchain.JvmVendorSpec
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
 import org.jetbrains.kotlin.gradle.dsl.KotlinCommonCompilerOptions
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -38,6 +39,19 @@ internal fun Project.embeddedInGradle(options: KotlinCommonCompilerOptions, comp
     val stdlib = catalog.findVersion("kotlin-embedded-stdlib").get().requiredVersion
     configurations.named { it == compileClasspath }.configureEach {
         resolutionStrategy.force("org.jetbrains.kotlin:kotlin-stdlib:$stdlib")
+    }
+}
+
+/**
+ * `gradleApi()` is a file dependency that adds the running Gradle's own, newer Kotlin jars, which a
+ * forced version does not reach. Drops them, so the floor's stdlib is the only one main code sees.
+ */
+internal fun Project.dropGradleKotlinJars(kotlin: KotlinJvmProjectExtension) {
+    val floorStdlib = "kotlin-stdlib-${catalog.findVersion("kotlin-embedded-stdlib").get().requiredVersion}.jar"
+    kotlin.target.compilations.named("main") {
+        compileDependencyFiles = compileDependencyFiles.filter { jar ->
+            jar.name == floorStdlib || !jar.name.matches(Regex("kotlin-(stdlib|reflect)-.*\\.jar"))
+        }
     }
 }
 

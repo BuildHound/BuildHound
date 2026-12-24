@@ -187,7 +187,8 @@ These are the rules every plugin change is reviewed against:
     when a 2.4-only `sequenceOf` overload broke CI detection). `buildhound-commons`,
     the plugin, `buildhound-report` and the other embedded modules therefore compile their
     main code against stdlib **2.0.21**, the one Gradle 8.14 embeds (`kotlin-embedded-stdlib`
-    in the version catalog): a newer API does not resolve. Bump it only when the support
+    in the version catalog): a newer API does not resolve. `gradleApi()` brings the running
+    Gradle's own, newer Kotlin jars as files, so the convention also filters those out. Bump it only when the support
     floor moves. `apiVersion` used to do this job, but Kotlin 2.5 dropped 2.0, so it is now
     2.2, the lowest accepted value, and is not the guard (plan 113).
     The guard does NOT cover prebuilt dependencies (kotlinx-serialization declares a newer
