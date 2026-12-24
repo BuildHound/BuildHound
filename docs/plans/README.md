@@ -67,6 +67,8 @@ Open — plugin, commons, server:
   publish. Criterion 6 is a §3 review round covering the plugin change, which the earlier 109 rounds
   do not.
 
+- [111](111-server-jdk-25-target.md) — the server targets Java 25 LTS, everything else stays on 21.
+  Open until its PR has passed CI and review.
 - [112](112-simplify-ci-and-build.md) — simplify the CI setup, the Gradle build and duplicated
   code. Open until its PR's CI matrix has passed and the next label-qualified merge has gone
   through the shortened promotion gate.

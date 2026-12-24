@@ -1,10 +1,15 @@
 import dev.detekt.gradle.extensions.DetektExtension
+import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.withType
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinCommonCompilerOptions
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
@@ -14,7 +19,8 @@ internal val Project.catalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
 /**
- * JDK 26 compiles the code while bytecode and API stay on Java 21 (plan 011). `buildhound.toolchain`
+ * JDK 26 compiles the code while bytecode and API stay on Java 21 (plan 011), or 25 for the server
+ * (plan 111). `buildhound.toolchain`
  * overrides the compiler JDK. The vendor is only pinned on the default path, so any locally
  * installed JDK can serve an override.
  */
@@ -24,6 +30,22 @@ internal fun Project.buildhoundToolchain(kotlin: KotlinProjectExtension) {
         languageVersion.set(JavaLanguageVersion.of(version))
         if (version == 26) vendor.set(JvmVendorSpec.ADOPTIUM)
     }
+}
+
+/** Pins bytecode, API and the published variant attribute to one Java [release]. */
+internal fun Project.buildhoundJvmRelease(release: Int) {
+    configure<JavaPluginExtension> {
+        sourceCompatibility = JavaVersion.toVersion(release)
+        targetCompatibility = JavaVersion.toVersion(release)
+    }
+    configure<KotlinJvmProjectExtension> {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.fromTarget(release.toString()))
+            freeCompilerArgs.add("-Xjdk-release=$release")
+        }
+    }
+    // javac's equivalent of -Xjdk-release, so a .java file can't silently link against newer APIs.
+    tasks.withType<JavaCompile>().configureEach { options.release.set(release) }
 }
 
 /**

@@ -1,5 +1,5 @@
 plugins {
-    id("buildhound.kotlin-jvm")
+    id("buildhound.kotlin-jvm-server")
     alias(libs.plugins.kotlin.serialization)
     application
 }
