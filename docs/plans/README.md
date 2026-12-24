@@ -74,6 +74,9 @@ Open — plugin, commons, server:
   through the shortened promotion gate.
 - [113](113-kotlin-2-5.md) — build with Kotlin 2.5.0 while keeping the Gradle 8.14 floor. Open until its
   PR's CI matrix, including the floor job, has passed.
+- [114](114-ci-and-local-build-performance.md) — optimize CI pipeline and local build performance
+  (mocked retry sleeps, warm GUH / selective TestKit daemon reuse, concurrency safeguards +
+  `maxParallelForks`, JDK 21 pre-install, 8-vCPU floor runner). Open until local + CI validation pass.
 
 Open — site and Dokploy delivery (081–087, 096; each predates the CI-recovery track below, which
 corrected parts of them):
