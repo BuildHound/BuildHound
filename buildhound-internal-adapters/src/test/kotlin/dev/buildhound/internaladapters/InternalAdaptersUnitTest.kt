@@ -278,11 +278,71 @@ class InternalAdaptersUnitTest {
         acc.addDeprecation("same")
         acc.addDeprecation("same") // dedup: not a new distinct warning, not an overflow
         assertEquals(1, acc.deprecations.size)
-        assertEquals(0, acc.droppedWarnings.get())
+        assertEquals(0, acc.droppedDeprecations.get())
         // Fill the log-warning stream past its cap with distinct messages.
         for (i in 1..Caps.MAX_WARNINGS + 5) acc.addLogWarning("w$i")
         assertEquals(Caps.MAX_WARNINGS, acc.logWarnings.size)
-        assertEquals(5, acc.droppedWarnings.get(), "distinct warnings past the cap are dropped and counted")
+        assertEquals(5, acc.droppedLogWarnings.get(), "distinct warnings past the cap are dropped and counted")
+    }
+
+    private fun captureEveryStream() {
+        InternalAdaptersState.resetForTest()
+        InternalAdaptersState.configure(
+            perFile = false,
+            gradle = "9.6.1",
+            root = null,
+            edges = mapOf(":a" to listOf(":b")),
+            collectCacheOrigins = true,
+            collectDeprecations = true,
+            collectLogWarnings = true,
+        )
+        with(InternalAdaptersState.accumulator()) {
+            forPath(":a").stored = true
+            for (i in 1..Caps.MAX_WARNINGS + 2) addDeprecation("d$i")
+            for (i in 1..Caps.MAX_WARNINGS + 3) addLogWarning("w$i")
+        }
+    }
+
+    private fun contributed(): InternalAdaptersPayload? =
+        InternalAdaptersCollector()
+            .contribute(ExtensionContributionContext(projectKey = "p", mode = BuildMode.LOCAL, tasks = emptyList()))
+            ?.let { BuildHoundJson.payload.decodeFromJsonElement(InternalAdaptersPayload.serializer(), it) }
+
+    @Test
+    fun `settling an all-off build discards every stream and turns capture off`() {
+        captureEveryStream()
+
+        InternalAdaptersState.settleBuild(
+            collectCacheOrigins = false, collectDeprecations = false, collectLogWarnings = false,
+        )
+
+        assertEquals(null, contributed(), "an all-off build emits no extension")
+        assertEquals(false, InternalAdaptersState.collectCacheOrigins())
+        assertEquals(false, InternalAdaptersState.collectDeprecations())
+        assertEquals(false, InternalAdaptersState.collectLogWarnings())
+    }
+
+    @Test
+    fun `settling keeps only the enabled stream and its own drop count`() {
+        captureEveryStream()
+        InternalAdaptersState.settleBuild(
+            collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = false,
+        )
+        val deprecationsOnly = contributed() ?: error("expected a contribution")
+        assertEquals(Caps.MAX_WARNINGS, deprecationsOnly.deprecations.size)
+        assertEquals(2, deprecationsOnly.droppedWarnings, "drops of the discarded stream are not reported")
+        assertTrue(deprecationsOnly.logWarnings.isEmpty())
+        assertTrue(deprecationsOnly.tasks.isEmpty() && deprecationsOnly.dependencyEdges.isEmpty())
+
+        captureEveryStream()
+        InternalAdaptersState.settleBuild(
+            collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false,
+        )
+        val originsOnly = contributed() ?: error("expected a contribution")
+        assertEquals(1, originsOnly.tasks.size)
+        assertEquals(mapOf(":a" to listOf(":b")), originsOnly.dependencyEdges)
+        assertTrue(originsOnly.deprecations.isEmpty() && originsOnly.logWarnings.isEmpty())
+        assertEquals(0, originsOnly.droppedWarnings)
     }
 
     @Test

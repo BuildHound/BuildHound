@@ -22,11 +22,10 @@ import org.gradle.util.GradleVersion
  *
  * Called from core's `taskGraph.whenReady` (execution-time facts, CC-safe); on a CC hit `whenReady`
  * does not run, so — exactly as before — capture rides the daemon-static listener registered on the
- * first miss. **Known limitation (plan 075):** because the toggle-resetting [InternalAdaptersState.configure]
- * also runs only in `whenReady`, a CC-hit build does not re-establish its own toggle intent — so once
- * some build in a warm daemon has opted in, a later all-off build that reuses a *pre-toggle* CC entry can
- * still capture (via the lingering daemon-static listener) until the next CC miss. The captured data is
- * still scrubbed; the gap is a consent-model edge, tracked for an execution-time-rehydration fix.
+ * first miss. The toggle-setting [InternalAdaptersState.configure] is skipped with it, so a CC-hit build
+ * runs under the previous build's toggles until core's finalizer calls
+ * [InternalAdaptersState.settleBuild] with its own. That discards whatever this build did not enable
+ * before anything is serialized (plan 075).
  * Everything is `runCatching`-guarded: setup can only degrade to no capture, never fail the build
  * (spec §3.1). The core plugin already made the composite-build root-only decision before calling this,
  * so no parent-build guard is repeated here.

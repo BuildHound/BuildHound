@@ -115,8 +115,8 @@ configured-vs-used memory; bottlenecks page answers "what got worse this week".
    key ≥8.7), and the `BuildCache{Local,Remote}{Load,Store}` ops — feature-flagged per Gradle
    version, degrading to "unknown". Upgrades the comparison page to per-property cause ranking
    and unlocks `avoidedMs`/`criticalPathMs`. **Delivered plan 038** (folded behind the central
-   `buildhound { internalAdapters { } }` per-toggle consent gate in plan 074; a warm-daemon
-   CC-hit toggle-rehydration edge is tracked, still open, in plan 075).
+   `buildhound { internalAdapters { } }` per-toggle consent gate in plan 074; plan 075
+   closed its warm-daemon CC-hit toggle edge).
 3. **Addon foundation + `dev.buildhound.test-sharding`**: reserved `extensions` payload map,
    `BuildHoundCollectorRegistry` in commons, `/v1/addons/<id>/…` namespace
    ([research/plugin-ecosystem-gap-analysis.md §6](research/plugin-ecosystem-gap-analysis.md));

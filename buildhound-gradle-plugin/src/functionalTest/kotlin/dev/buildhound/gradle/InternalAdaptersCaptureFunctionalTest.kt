@@ -3,14 +3,13 @@ package dev.buildhound.gradle
 import dev.buildhound.commons.payload.BuildHoundJson
 import dev.buildhound.commons.payload.BuildPayload
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.io.TempDir
 
 /**
@@ -39,10 +38,8 @@ class InternalAdaptersCaptureFunctionalTest {
     // toggles on every CC-miss build and the collector reads-and-clears the accumulator each build.
 
     /**
-     * A runner pinned to [dir] so multiple builds of ONE test share a single, freshly-minted daemon.
-     * The master-switch test below needs that: it asserts one build's would-be capture doesn't leak into
-     * the next *in the same daemon*, but must not inherit `collectLogWarnings=true` bled from another test
-     * via the known plan-052 CC-hit toggle-bleed (which would otherwise make it flaky).
+     * A runner pinned to [dir] so the builds of one test share a daemon. Each test's first build is a
+     * configuration-cache miss, which resets the toggles, so tests may share the daemon too.
      */
     private fun runnerIn(dir: File, vararg args: String): GradleRunner =
         GradleRunner.create()
@@ -50,13 +47,6 @@ class InternalAdaptersCaptureFunctionalTest {
             .withPluginClasspath()
             .withArguments(*args)
             .withTestKitDir(dir)
-
-    /** A fresh, per-test-instance TestKit dir (⇒ a fresh uncontaminated daemon), shared across its builds. */
-    private val freshSharedTestKitDir: File by lazy {
-        val root = File(System.getProperty("buildhound.testkit.root") ?: System.getProperty("java.io.tmpdir"))
-        root.mkdirs()
-        Files.createTempDirectory(root.toPath(), "ia-master-").toFile()
-    }
 
     /**
      * @param internalAdapters the body of the `internalAdapters { }` block, or null to omit the block
@@ -163,12 +153,12 @@ class InternalAdaptersCaptureFunctionalTest {
         // would survive in the daemon-static accumulator. The master gate must force the toggle off so
         // nothing is registered or captured. Disabled builds write no payload, so nothing to read yet.
         setUp(internalAdapters = "collectCacheOrigins = true", enabled = false)
-        runnerIn(freshSharedTestKitDir, "compileJava", "--build-cache").build()
+        runnerIn(sharedTestKitDir, "compileJava", "--build-cache").build()
 
         // Build 2 (same daemon, same projectDir): master ON, every toggle OFF. Must not emit an
         // internalAdapters block from build 1's would-be capture (the master-switch stale-leak guard).
         setUp(internalAdapters = null)
-        runnerIn(freshSharedTestKitDir, "compileJava", "--build-cache").build()
+        runnerIn(sharedTestKitDir, "compileJava", "--build-cache").build()
         assertTrue(block() == null, "a disabled prior build must leave no stale internalAdapters rows")
     }
 
@@ -192,32 +182,54 @@ class InternalAdaptersCaptureFunctionalTest {
         assertTrue(b.tasks == 0, "no cache rows when only a warning catcher is on: ${b.tasks}")
     }
 
-    @Disabled(
-        "Known limitation, deferred to plan 075: CC-hit warm-daemon toggle-bleed. On a configuration-" +
-            "cache HIT the plugin's whenReady (and thus the toggle-resetting configure()) does not run, so " +
-            "a daemon-static listener registered by an earlier toggle-on build keeps capturing on a later " +
-            "all-off build that reuses a pre-toggle CC entry. A proper fix must re-establish the current " +
-            "build's toggle intent at execution time (CC-surviving), which is its own change (plan 075). " +
-            "This test pins the exact scenario and is the acceptance criterion for that fix.",
-    )
+    /**
+     * A configuration-cache build in the class's shared daemon. Gradle keeps one entry per set of
+     * requested tasks and replaces it when a `-P` value changes, so the tests below vary the tasks
+     * along with the toggle; otherwise the later build could never hit.
+     */
+    private fun ccBuild(vararg args: String): BuildResult =
+        runnerIn(sharedTestKitDir, *args, "--configuration-cache", "--warning-mode=all").build()
+
+    private fun assertCacheHit(result: BuildResult) =
+        assertTrue(result.output.contains("Reusing configuration cache"), result.output)
+
     @Test
     fun `an all-off CC-hit build after a toggle-on build in the same daemon must not capture (plan 075)`() {
-        setUp(internalAdapters = null) // stable settings; the toggle is varied via -P so CC keys differ
-        // Build 1: all off → store an all-off CC entry.
-        runner("warn", "--configuration-cache", "--warning-mode=all").build()
+        setUp(internalAdapters = null)
+        ccBuild("warn")
         assertTrue(block() == null, "build 1 (all off) captures nothing")
-        // Build 2 (same daemon): toggle ON via a property override (a distinct CC key) → registers the
-        // daemon-static WARN listener that persists for the daemon's life.
-        runner(
-            "warn", "--configuration-cache", "--warning-mode=all",
-            "-Pbuildhound.internalAdapters.collectLogWarnings=true",
-        ).build()
+        // Registers the daemon-static WARN listener, which stays for the daemon's life.
+        ccBuild("warn", "compileJava", CAPTURE_LOG_WARNINGS)
         assertTrue(block()?.logWarnings?.isNotEmpty() == true, "build 2 (toggle on) captures")
-        // Build 3: all off again → CC HIT on build 1's entry → whenReady skipped → the daemon-static
-        // toggle is never reset to off, so the lingering listener captures. DESIRED: no capture.
-        val reuse = runner("warn", "--configuration-cache", "--warning-mode=all").build()
-        assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
+        // Hits build 1's entry, so `whenReady` does not reset the toggle; the finalizer must.
+        assertCacheHit(ccBuild("warn"))
         assertTrue(block() == null, "an all-off CC-hit build must not capture from a prior toggle-on build")
+    }
+
+    @Test
+    fun `a disabled CC-hit build leaves no rows for a later enabled build (plan 075)`() {
+        setUp(internalAdapters = null)
+        ccBuild("warn", "-Pbuildhound.enabled=false")
+        ccBuild("warn", "compileJava", CAPTURE_LOG_WARNINGS)
+        assertTrue(block()?.logWarnings?.isNotEmpty() == true, "the toggle-on build captures")
+        assertCacheHit(ccBuild("warn", "-Pbuildhound.enabled=false"))
+
+        // Does not run `warn`, so any such line here was captured from the disabled build.
+        ccBuild("compileJava", CAPTURE_LOG_WARNINGS)
+        val leaked = block()?.logWarnings.orEmpty().filter { it.contains("custom build warning") }
+        assertTrue(leaked.isEmpty(), "rows captured during a disabled build must be discarded: $leaked")
+    }
+
+    @Test
+    fun `a toggle-on CC-hit build after an all-off build re-arms capture for the next one (plan 075)`() {
+        setUp(internalAdapters = null)
+        ccBuild("warn", CAPTURE_LOG_WARNINGS)
+        ccBuild("warn", "compileJava")
+
+        // Nothing can re-arm the listener before this build's only task, so it may capture nothing.
+        assertCacheHit(ccBuild("warn", CAPTURE_LOG_WARNINGS))
+        assertCacheHit(ccBuild("warn", CAPTURE_LOG_WARNINGS))
+        assertTrue(block()?.logWarnings?.isNotEmpty() == true, "capture resumes on the following build")
     }
 
     @Test
@@ -231,5 +243,10 @@ class InternalAdaptersCaptureFunctionalTest {
         val reuse = runner("warn", "--configuration-cache", "--warning-mode=all").build()
         assertTrue(reuse.output.contains("Reusing configuration cache"), reuse.output)
         assertTrue(block()?.logWarnings?.isNotEmpty() == true, "capture continues on the CC-hit reuse run")
+    }
+
+    private companion object {
+        val sharedTestKitDir: File by lazy { newClassTestKitDir() }
+        const val CAPTURE_LOG_WARNINGS = "-Pbuildhound.internalAdapters.collectLogWarnings=true"
     }
 }
