@@ -35,9 +35,9 @@ Blocked — not implementable as specified:
 
 Open — plugin, commons, server:
 
-- [075](075-internal-adapters-cc-hit-toggle-rehydration.md) — internal-adapters CC-hit toggle
-  rehydration. A warm-daemon CC hit can still replay a previously-enabled capture toggle. Design
-  and a `@Disabled` acceptance test exist; the fix hasn't landed.
+- [075](075-internal-adapters-cc-hit-toggle-rehydration.md) — limit each payload to the internal-adapters
+  streams that build enabled, also on a configuration-cache hit. Implemented; open until its PR has
+  passed CI and review.
 - [092](092-gradle-plugin-portal-release.md) — Gradle Plugin Portal release. Criteria 1 and 5
   (credentialed `publishPlugins --validate-only` at a fixed non-SNAPSHOT version; pre-approval
   and publish digests matching) are unrecorded, and no release tag exists. Its

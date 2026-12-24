@@ -65,3 +65,17 @@ In a warm daemon the probe therefore costs one `ps`.
 
 Plan 104's criterion 5 closes only if a reference-runner measurement meets the caps. Non-probe cost was
 130–170 ms locally in plan 106, so other axes may still breach afterwards; that would need its own plan.
+
+## 7. Results (2026-12-25)
+
+Local Linux VM (4 cores, 8 GB), JDK 26, gradle-profiler 0.24.0, Gradle 9.6.1, the harness's `no_op`
+scenario with 5 warm-ups and 12 measured builds per variant:
+
+| Probe | JVMs probed | Plugin on (ms) | Plugin off (ms) | Δ mean (ms) |
+|---|---:|---:|---:|---:|
+| before | 5 | 2612.8 | 251.2 | 2361.5 |
+| before | 1 | 831.3 | 241.6 | 589.7 |
+| after | 2 | 349.3 | 248.4 | 100.9 |
+
+The one-JVM "before" figure matches the 591.5 ms the reference runner recorded in plan 104. Only the
+`no_op` scenario was run; the other axes and the reference runner are still to be measured.
