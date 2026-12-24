@@ -80,6 +80,10 @@ Open — plugin, commons, server:
 - [117](117-zulu-jdk-26.md) — build with Azul Zulu instead of Eclipse Temurin in CI and in the JDK 26
   toolchain pin. CI validation passed; open until merged.
 
+- [118](118-in-process-jvm-probe.md) — read the process probe's JVM statistics in-process instead of
+  starting `jps`/`jstat`/`jinfo` per JVM. Open until its reviews pass; the reference-runner measurement
+  stays on 104.
+
 Open — site and Dokploy delivery (081–087, 096; each predates the CI-recovery track below, which
 corrected parts of them):
 
