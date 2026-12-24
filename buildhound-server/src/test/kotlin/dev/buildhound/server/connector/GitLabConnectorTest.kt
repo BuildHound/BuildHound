@@ -127,8 +127,14 @@ class GitLabConnectorTest {
             if (request.url.encodedPath.endsWith("/jobs")) respond("oops", HttpStatusCode.InternalServerError, jsonHeaders)
             else respond(pipelineJson, HttpStatusCode.OK, jsonHeaders)
         }
-        val gitlab = GitLabConnector(ConnectorHttpClient.create(engine))
+        val recordedDelays = mutableListOf<Long>()
+        val gitlab = GitLabConnector(ConnectorHttpClient.create(engine) { recordedDelays.add(it) })
         assertNull(gitlab.fetchRun(ref(), config))
+        assertEquals(4, engine.requestHistory.count { it.url.encodedPath.endsWith("/jobs") })
+        assertEquals(3, recordedDelays.size)
+        assertTrue(recordedDelays[0] in 1_000L..2_000L, recordedDelays.toString())
+        assertTrue(recordedDelays[1] in 2_000L..3_000L, recordedDelays.toString())
+        assertTrue(recordedDelays[2] in 4_000L..5_000L, recordedDelays.toString())
     }
 
     @Test
@@ -138,10 +144,13 @@ class GitLabConnectorTest {
             if (request.url.encodedPath.endsWith("/jobs")) respond("boom", HttpStatusCode.InternalServerError, jsonHeaders)
             else respond(running, HttpStatusCode.OK, jsonHeaders)
         }
-        val gitlab = GitLabConnector(ConnectorHttpClient.create(engine))
+        val recordedDelays = mutableListOf<Long>()
+        val gitlab = GitLabConnector(ConnectorHttpClient.create(engine) { recordedDelays.add(it) })
         val run = gitlab.fetchRun(ref(), config)!!
         assertNull(run.finishedAt)
         assertEquals(1_000L, run.queuedMs)
+        assertEquals(4, engine.requestHistory.count { it.url.encodedPath.endsWith("/jobs") })
+        assertEquals(3, recordedDelays.size)
     }
 
     @Test

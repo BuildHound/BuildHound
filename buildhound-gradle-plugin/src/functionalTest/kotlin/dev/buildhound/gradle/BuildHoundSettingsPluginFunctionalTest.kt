@@ -399,7 +399,7 @@ class BuildHoundSettingsPluginFunctionalTest {
         setUpProject()
 
         val cleanedEnv = System.getenv().filterKeys { it != "GITHUB_ACTIONS" && it != "TF_BUILD" }
-        runner("hello")
+        runner("hello", "-g", warmEnvGradleUserHome().absolutePath)
             .freshDaemon()
             .withEnvironment(
                 cleanedEnv + mapOf(
@@ -439,7 +439,7 @@ class BuildHoundSettingsPluginFunctionalTest {
     fun `bare CI variable resolves mode ci with the generic provider`() {
         setUpProject()
 
-        runner("hello")
+        runner("hello", "-g", warmEnvGradleUserHome().absolutePath)
             .freshDaemon()
             .withEnvironment(ciNeutralEnv() + mapOf("CI" to "true"))
             .build()
@@ -454,7 +454,7 @@ class BuildHoundSettingsPluginFunctionalTest {
     fun `explicit CI=false keeps the build local`() {
         setUpProject()
 
-        runner("hello")
+        runner("hello", "-g", warmEnvGradleUserHome().absolutePath)
             .freshDaemon()
             .withEnvironment(ciNeutralEnv() + mapOf("CI" to "false"))
             .build()

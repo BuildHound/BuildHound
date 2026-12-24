@@ -47,6 +47,15 @@ class ChangedModulesFunctionalTest {
         GradleRunner.create()
             .withProjectDir(projectDir)
             .withPluginClasspath()
+            .withTestKitDir(classTestKitDir)
+            .withEnvironment(neutralCiEnv())
+            .withArguments(*arguments, "-g", guhDir.absolutePath)
+
+    /** Fresh-JVM runner so the CC-hit test exercises a JVM where the plugin was never configured. */
+    private fun freshRunner(vararg arguments: String): GradleRunner =
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
             .freshDaemon()
             .withEnvironment(neutralCiEnv())
             .withArguments(*arguments, "-g", guhDir.absolutePath)
@@ -157,7 +166,7 @@ class ChangedModulesFunctionalTest {
         // between the two builds and the CC entry genuinely hits (the git diff re-runs at execution).
         File(projectDir, "app/notes.txt").writeText("changed")
 
-        val store = runner(":app:work", "--configuration-cache").build()
+        val store = freshRunner(":app:work", "--configuration-cache").build()
         assertTrue(summaryLine(store.output).contains("cc=MISS_STORED"), summaryLine(store.output))
         val stored = readPayload().changedModules ?: error("expected a changedModules block on the store build")
         assertEquals(listOf(":app"), stored.modules)
@@ -165,7 +174,7 @@ class ChangedModulesFunctionalTest {
 
         // A genuine cc=HIT: obtain() re-executes via the Flow-action param (the VcsValueSource replay
         // caveat), so the git diff is re-run against the baked module-dir index and stays populated.
-        val hit = runner(":app:work", "--configuration-cache").build()
+        val hit = freshRunner(":app:work", "--configuration-cache").build()
         assertTrue(hit.output.contains("Reusing configuration cache"), hit.output)
         assertTrue(summaryLine(hit.output).contains("cc=HIT"), summaryLine(hit.output))
         val replayed = readPayload().changedModules ?: error("expected changedModules to survive a CC hit")
@@ -195,5 +204,9 @@ class ChangedModulesFunctionalTest {
         git("add", ".")
         git("commit", "-m", "snapshot")
         return git("rev-parse", "HEAD")
+    }
+
+    private companion object {
+        val classTestKitDir: File = newClassTestKitDir()
     }
 }

@@ -35,10 +35,18 @@ class InvocationFunctionalTest {
         GradleRunner.create()
             .withProjectDir(projectDir)
             .withPluginClasspath()
-            .freshDaemon()
+            .withTestKitDir(classTestKitDir)
             // `-g`/`--gradle-user-home` is the CLI flag StartParameter#getGradleUserHomeDir reads —
             // an explicit, documented override, safer than relying on TestKit's own testKitDir
             // semantics (which govern TestKit's registry, not necessarily the build's GUH).
+            .withArguments(*arguments, "-g", guhDir.absolutePath)
+
+    /** Fresh-JVM runner so the CC-hit test exercises a JVM where the plugin was never configured. */
+    private fun freshRunner(vararg arguments: String): GradleRunner =
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .freshDaemon()
             .withArguments(*arguments, "-g", guhDir.absolutePath)
 
     private fun readPayload(): BuildPayload {
@@ -138,7 +146,7 @@ class InvocationFunctionalTest {
         setUpSimpleProject()
         File(projectDir, "gradle.properties").writeText("org.gradle.caching=true\n")
 
-        val first = runner("hello", "--configuration-cache").build()
+        val first = freshRunner("hello", "--configuration-cache").build()
         assertEquals(TaskOutcome.SUCCESS, first.task(":hello")?.outcome, first.output)
         val firstInvocation = readPayload().environment?.invocation ?: error("expected environment.invocation on the miss")
         assertEquals("true", firstInvocation.properties.first { it.key == "org.gradle.caching" }.value)
@@ -161,7 +169,7 @@ class InvocationFunctionalTest {
         // allowlist is resolved in obtain() (execution time), not baked like the StartParameter scalars.
         File(projectDir, "gradle.properties").writeText("org.gradle.caching=false\n")
 
-        val second = runner("hello", "--configuration-cache").build()
+        val second = freshRunner("hello", "--configuration-cache").build()
         assertTrue(
             second.output.lineSequence().any { it.startsWith("[buildhound] build ") && it.contains("cc=HIT") },
             second.output,
@@ -172,5 +180,9 @@ class InvocationFunctionalTest {
             secondInvocation.properties.first { it.key == "org.gradle.caching" }.value,
             "the allowlist must re-freshen on a CC hit, unlike the baked StartParameter scalars",
         )
+    }
+
+    private companion object {
+        val classTestKitDir: File = newClassTestKitDir()
     }
 }

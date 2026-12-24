@@ -41,7 +41,7 @@ class ProcessProbeFunctionalTest {
             """.trimIndent(),
         )
         File(projectDir, "build.gradle.kts").writeText(
-            """tasks.register("hello") { doLast { println("hello") } }""",
+            """tasks.register("hello") { doLast { println("hello DAEMON_PID=${'$'}{ProcessHandle.current().pid()}") } }""",
         )
     }
 
@@ -60,16 +60,22 @@ class ProcessProbeFunctionalTest {
         // workersMax is a config-time StartParameter scalar (plan 065) — populated on every real
         // build regardless of JDK-tool availability.
         assertNotNull(payload.environment?.workersMax, "workersMax must be captured")
-        // The build runs in a daemon, so on an agent with jps its GRADLE_DAEMON row is present with the
-        // exit-criterion "configured vs used" pair. When JDK tools are absent the list is empty — then
-        // this is a no-op, never a flaky skip.
-        processes.firstOrNull { it.role == ProcessRole.GRADLE_DAEMON }?.let { daemon ->
-            assertNotNull(daemon.configuredXmxMb, "configured -Xmx must be captured: $daemon")
-            assertNotNull(daemon.heapUsedMb, "heap used must be captured: $daemon")
-            // Same jinfo line the -Xmx parse read (plan 065): every supported JDK prints its
-            // ergonomically-selected collector flag, so a parsed jinfo implies a collector. Field
-            // *presence*, never a specific value — the ergonomic pick varies by agent size.
-            assertNotNull(daemon.gcCollector, "gcCollector must be extracted when jinfo was parsed: $daemon")
+        val daemonPid = Regex("""DAEMON_PID=(\d+)""").find(result.output)?.groupValues?.get(1)?.toIntOrNull()
+        assertNotNull(daemonPid, "fixture must print its daemon PID:\n${result.output}")
+
+        // The build runs in a daemon, so on an agent with jps this build's own GRADLE_DAEMON row
+        // carries the exit-criterion "configured vs used" pair and GC collector (matching by exact
+        // PID avoids racing against another fork's exiting daemon, plan 114). When JDK tools are
+        // absent the list is empty; if a sibling fork's exiting daemon timed out jinfo earlier in
+        // the walk, the collector logs "process probe truncated" and stops early.
+        if (processes.isNotEmpty() && !result.output.contains("process probe truncated")) {
+            val ownDaemon = processes.firstOrNull {
+                it.role == ProcessRole.GRADLE_DAEMON && it.pid == daemonPid
+            }
+            assertNotNull(ownDaemon, "expected this build's GRADLE_DAEMON (pid=$daemonPid) in $processes")
+            assertNotNull(ownDaemon.configuredXmxMb, "configured -Xmx must be captured: $ownDaemon")
+            assertNotNull(ownDaemon.heapUsedMb, "heap used must be captured: $ownDaemon")
+            assertNotNull(ownDaemon.gcCollector, "gcCollector must be extracted when jinfo was parsed: $ownDaemon")
         }
     }
 

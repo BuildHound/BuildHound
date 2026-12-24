@@ -3,6 +3,8 @@ package dev.buildhound.gradle
 import java.io.File
 import java.nio.file.Files
 import org.gradle.testkit.runner.GradleRunner
+import org.junit.platform.launcher.LauncherSession
+import org.junit.platform.launcher.LauncherSessionListener
 
 /**
  * Points the runner at a per-call-unique TestKit dir that lives **outside** the JUnit
@@ -20,6 +22,39 @@ import org.gradle.testkit.runner.GradleRunner
  * forces a new daemon that re-reads the test's injected env.
  */
 internal fun GradleRunner.freshDaemon(): GradleRunner = withTestKitDir(newTestKitDir())
+
+/**
+ * A per-class TestKit dir under `buildhound.testkit.root` for suites that reuse one warm daemon
+ * across test methods (held in a `companion object`) without colliding with other classes or
+ * parallel worker forks (plan 114).
+ */
+internal fun newClassTestKitDir(): File = newRootedDir("testkit-class-")
+
+/**
+ * A single warm Gradle User Home shared across pure env-varying `freshDaemon()` calls within one
+ * test worker JVM (plan 114). Each call still starts a fresh daemon (so `withEnvironment` is read
+ * by a new JVM), while avoiding the ~11 s cold-GUH initialization cost on every invocation. Do NOT
+ * use in tests that assert GUH property precedence or resolve local SNAPSHOT publications.
+ */
+private val warmEnvGuh: File by lazy { newRootedDir("guh-warm-") }
+
+internal fun warmEnvGradleUserHome(): File = warmEnvGuh
+
+/**
+ * Isolates Gradle TestKit's default `org.gradle.testkit.dir` per parallel test worker fork
+ * (plan 114). Without this, all forks share `build/tmp/functionalTest/work/.gradle-test-kit`,
+ * allowing another fork's daemon or shutdown hook to interfere with daemon-reusing fixtures.
+ * Each test JVM creates a fresh directory under `buildhound.testkit.root` (reclaimed by `clean`).
+ */
+class TestKitWorkerDirListener : LauncherSessionListener {
+    override fun launcherSessionOpened(session: LauncherSession) {
+        if (System.getProperty("org.gradle.testkit.dir").isNullOrBlank()) {
+            val worker = System.getProperty("org.gradle.test.worker", "1")
+            val dir = newRootedDir("testkit-worker-$worker-")
+            System.setProperty("org.gradle.testkit.dir", dir.absolutePath)
+        }
+    }
+}
 
 /**
  * A fresh TestKit dir under `buildhound.testkit.root` (set by the `functionalTest` task to the
@@ -69,9 +104,10 @@ internal val CI_ENV_MARKERS: Set<String> = setOf(
  * removed, for `GradleRunner.withEnvironment(...)`. Without this an inner TestKit build inherits the
  * outer runner's `GITHUB_ACTIONS`/`GITHUB_BASE_REF`, which makes BuildHound's CI detection fire (e.g.
  * `ci.targetBranch`), diverging inner-build behaviour between a local run and a CI run — a
- * portability trap, not a real signal. Combine with [freshDaemon] so a fresh daemon actually reads
- * the injected environment (TestKit daemon selection ignores env differences, so a reused daemon
- * could otherwise serve the outer CI env).
+ * portability trap, not a real signal. Combine with [freshDaemon] when env vars vary across calls
+ * (TestKit daemon selection ignores env differences, so a reused daemon could otherwise serve the
+ * outer CI env); suites where every run passes the identical neutral env (`LostBuildFunctionalTest`,
+ * `ChangedModulesFunctionalTest`) may use a dedicated [newClassTestKitDir] instead (plan 114).
  */
 internal fun neutralCiEnv(): Map<String, String> =
     System.getenv().filterKeys { it !in CI_ENV_MARKERS && !it.startsWith("BUILDHOUND_") }

@@ -35,9 +35,17 @@ class WrapperFunctionalTest {
         GradleRunner.create()
             .withProjectDir(projectDir)
             .withPluginClasspath()
-            .freshDaemon()
+            .withTestKitDir(classTestKitDir)
             // Same rationale as InvocationFunctionalTest: an explicit -g pins StartParameter's
             // gradleUserHomeDir to a directory this test controls.
+            .withArguments(*arguments, "-g", guhDir.absolutePath)
+
+    /** Fresh-JVM runner for daemon-start-window (COLD/WARM) and CC-hit tests (plan 114). */
+    private fun freshRunner(vararg arguments: String): GradleRunner =
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .freshDaemon()
             .withArguments(*arguments, "-g", guhDir.absolutePath)
 
     private fun readPayload(): BuildPayload {
@@ -133,7 +141,7 @@ class WrapperFunctionalTest {
         // "Just now": well within GuhWarmth.FRESH_WINDOW_MS of the next build's own (fresh) daemon start.
         fabricateGuhDist(gradleVersion, "bin", System.currentTimeMillis())
 
-        val result = runner("hello").build()
+        val result = freshRunner("hello").build()
         assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome, result.output)
         val wrapper = readPayload().wrapper ?: error("expected a wrapper block")
         assertEquals(GuhWarmth.COLD, wrapper.guhWarmth, "the fabricated dist sits within the fresh window of this daemon's own start")
@@ -155,7 +163,7 @@ class WrapperFunctionalTest {
         val old = System.currentTimeMillis() - GuhWarmth.FRESH_WINDOW_MS - 60_000
         fabricateGuhDist(gradleVersion, "bin", old)
 
-        val result = runner("hello").build()
+        val result = freshRunner("hello").build()
         assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome, result.output)
         val wrapper = readPayload().wrapper ?: error("expected a wrapper block")
         assertEquals(GuhWarmth.WARM, wrapper.guhWarmth, "the fabricated dist predates this daemon's start well beyond the fresh window")
@@ -216,7 +224,7 @@ class WrapperFunctionalTest {
             jarBytes = firstJar,
         )
 
-        val store = runner("hello", "--configuration-cache").build()
+        val store = freshRunner("hello", "--configuration-cache").build()
         assertTrue(summaryLine(store.output).contains("cc=MISS_STORED"), summaryLine(store.output))
         val stored = readPayload().wrapper ?: error("expected a wrapper block on the store build")
         assertEquals(false, stored.distributionSha256Pinned)
@@ -231,7 +239,7 @@ class WrapperFunctionalTest {
             jarBytes = secondJar,
         )
 
-        val hit = runner("hello", "--configuration-cache").build()
+        val hit = freshRunner("hello", "--configuration-cache").build()
         assertTrue(hit.output.contains("Reusing configuration cache"), hit.output)
         assertTrue(summaryLine(hit.output).contains("cc=HIT"), summaryLine(hit.output))
         val replayed = readPayload().wrapper ?: error("expected wrapper to survive a CC hit")
@@ -251,5 +259,9 @@ class WrapperFunctionalTest {
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome, result.output)
         assertFalse(result.output.contains("[buildhound] build "), result.output)
+    }
+
+    private companion object {
+        val classTestKitDir: File = newClassTestKitDir()
     }
 }

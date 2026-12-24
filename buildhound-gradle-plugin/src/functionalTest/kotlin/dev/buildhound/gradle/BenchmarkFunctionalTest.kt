@@ -20,7 +20,10 @@ class BenchmarkFunctionalTest {
     lateinit var projectDir: File
 
     private fun runner(vararg arguments: String): GradleRunner =
-        GradleRunner.create().withProjectDir(projectDir).withPluginClasspath().withArguments(*arguments, "--configuration-cache")
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
+            .withArguments(*arguments, "--configuration-cache", "-g", warmEnvGradleUserHome().absolutePath)
 
     // withEnvironment replaces the whole env; keep everything except BUILDHOUND_* so the injected
     // benchmark vars alone steer activation (PATH/JAVA_HOME etc. are preserved).

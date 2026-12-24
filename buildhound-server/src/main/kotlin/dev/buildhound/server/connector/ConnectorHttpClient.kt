@@ -5,6 +5,7 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.delay as coroutineDelay
 
 /**
  * Shared, timeout-bounded outbound client for connectors (plan 028). Connect/request/socket
@@ -20,7 +21,10 @@ import io.ktor.client.plugins.HttpTimeout
  * connector treats as a failed fetch.
  */
 object ConnectorHttpClient {
-    fun create(engine: HttpClientEngine = CIO.create()): HttpClient = HttpClient(engine) {
+    fun create(
+        engine: HttpClientEngine = CIO.create(),
+        retrySleep: suspend (Long) -> Unit = { coroutineDelay(it) },
+    ): HttpClient = HttpClient(engine) {
         expectSuccess = false
         followRedirects = false
         install(HttpTimeout) {
@@ -35,6 +39,7 @@ object ConnectorHttpClient {
             }
             retryOnException(maxRetries = DEFAULT_MAX_RETRIES, retryOnTimeout = true)
             exponentialDelay()
+            delay(retrySleep)
         }
     }
 }

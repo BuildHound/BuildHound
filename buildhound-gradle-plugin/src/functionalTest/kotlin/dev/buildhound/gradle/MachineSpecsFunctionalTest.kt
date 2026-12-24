@@ -29,6 +29,14 @@ class MachineSpecsFunctionalTest {
         GradleRunner.create()
             .withProjectDir(projectDir)
             .withPluginClasspath()
+            .withTestKitDir(classTestKitDir)
+            .withArguments(*arguments, "-g", guhDir.absolutePath)
+
+    /** Fresh-JVM runner so the CC-hit test exercises a JVM where the plugin was never configured. */
+    private fun freshRunner(vararg arguments: String): GradleRunner =
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withPluginClasspath()
             .freshDaemon()
             .withArguments(*arguments, "-g", guhDir.absolutePath)
 
@@ -125,11 +133,11 @@ class MachineSpecsFunctionalTest {
     fun `machine specs and resource usage survive a configuration-cache hit and stay fresh`() {
         fixture()
 
-        val first = runner("hello", "--configuration-cache").build()
+        val first = freshRunner("hello", "--configuration-cache").build()
         assertEquals(TaskOutcome.SUCCESS, first.task(":hello")?.outcome, first.output)
         val stored = assertNotNull(readPayload().environment?.machine, "expected environment.machine on the miss")
 
-        val second = runner("hello", "--configuration-cache").build()
+        val second = freshRunner("hello", "--configuration-cache").build()
         assertTrue(
             second.output.lineSequence().any { it.startsWith("[buildhound] build ") && it.contains("cc=HIT") },
             second.output,
@@ -156,5 +164,6 @@ class MachineSpecsFunctionalTest {
     private companion object {
         /** Covers finalizer work that runs after `finishedAt` is stamped; a stale baseline is orders larger. */
         const val SLACK_MS = 10_000L
+        val classTestKitDir: File = newClassTestKitDir()
     }
 }

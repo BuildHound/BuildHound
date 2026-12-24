@@ -159,7 +159,7 @@ dependencies {
     if (rootProject.findProject(":buildhound-addon-test-sharding") != null) {
         "functionalTestRuntimeOnly"(project(":buildhound-addon-test-sharding"))
     }
-    "functionalTestRuntimeOnly"(libs.junit.platform.launcher)
+    "functionalTestImplementation"(libs.junit.platform.launcher)
 }
 
 gradlePlugin {
@@ -268,12 +268,24 @@ tasks.withType<PublishToMavenRepository>().configureEach {
 // `-Pbuildhound.testkit.cc` Gradle property (default `on`) as a system property the tests
 // read. Provider-based so it is a proper CC input of this build (which itself keeps CC on).
 val testkitCcMode: String = providers.gradleProperty("buildhound.testkit.cc").getOrElse("on")
+// Parallel fork count for functionalTest (plan 114): defaults to 1 to protect 8 GB dev machines
+// and 4-vCPU runners; CI sets 2 on 8-vCPU runners.
+val functionalTestForks: Int =
+    providers.gradleProperty("buildhound.test.maxParallelForks")
+        .orNull
+        ?.let { raw ->
+            val parsed = raw.toIntOrNull()?.takeIf { it > 0 }
+                ?: error("buildhound.test.maxParallelForks must be a positive integer, was '$raw'")
+            parsed.coerceIn(1, Runtime.getRuntime().availableProcessors())
+        }
+        ?: 1
 
 val functionalTestTask = tasks.register<Test>("functionalTest") {
     description = "Runs TestKit functional tests (excludes the watched isolated-projects suite)"
     group = "verification"
     testClassesDirs = functionalTest.output.classesDirs
     classpath = functionalTest.runtimeClasspath
+    maxParallelForks = functionalTestForks
     // The isolated-projects suite is watched (non-blocking), run only by isolatedProjectsTest.
     // The CC-off run repeats only the classes that read the mode (TestKitCc.kt, plan 112).
     useJUnitPlatform {
