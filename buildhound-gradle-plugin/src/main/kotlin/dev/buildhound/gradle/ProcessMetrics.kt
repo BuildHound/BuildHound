@@ -4,18 +4,16 @@ package dev.buildhound.gradle
  * The JDK-tool/`ps` probes the collector drives (plan 029). An interface so [ProcessProbeCollector]
  * can be unit-tested against a fake that records invocations, without spawning real processes.
  *
- * Five probes since plan 104, down from six: the separate `ps -o rss=` and `ps -o etime=` execs
- * collapsed into a single [psSnapshot] that also returns `time=` (cumulative process CPU). One exec
- * fewer per probed PID, and the highest-value usage metric arrives with it — the probe got cheaper
- * while getting richer, which is what let CPU usage ship under a "must not cost build performance"
- * constraint.
+ * Every method except [psSnapshots] starts a JVM. Since plan 118 the collector normally reads perf data
+ * instead ([PerfDataJvms]) and uses [jinfoFlags] once per JVM; [jpsListing], [jstatGc] and
+ * [jstatCapacity] remain as the fallback when perf data is unavailable.
  */
 internal interface ProcessTools {
     fun jpsListing(): BoundedExec.Result
     fun jstatGc(pid: Long): BoundedExec.Result
     fun jstatCapacity(pid: Long): BoundedExec.Result
     fun jinfoFlags(pid: Long): BoundedExec.Result
-    fun psSnapshot(pid: Long): BoundedExec.Result
+    fun psSnapshots(pids: List<Long>): BoundedExec.Result
 }
 
 /**
@@ -43,17 +41,17 @@ internal class ProcessMetrics(
     override fun jinfoFlags(pid: Long): BoundedExec.Result = run(jinfo, listOf("-flags", pid.toString()))
 
     /**
-     * One `ps` for all three per-process numbers (plan 104). `rss`, `etime` and `time` are POSIX
+     * One `ps` for all processes and all three numbers (plans 104/118). `pid`, `rss`, `etime` and `time` are POSIX
      * standard format keywords, so the merged format string is as portable as the two it replaced;
      * a platform that rejects it loses three best-effort-nullable fields instead of two, and Windows
      * (no `ps`) reported null before and after.
      *
      * Each keyword carries an empty `=` header override, and POSIX suppresses the header line only
-     * when **every** header is null — hence the `=` on all three. [ProcessParsing.parsePsSnapshot]
+     * when **every** header is null — hence the `=` on all four. [ProcessParsing.parsePsSnapshots]
      * still tolerates a stray header line rather than trusting that.
      */
-    override fun psSnapshot(pid: Long): BoundedExec.Result =
-        run(ps, listOf("-o", "rss=,etime=,time=", "-p", pid.toString()))
+    override fun psSnapshots(pids: List<Long>): BoundedExec.Result =
+        run(ps, listOf("-o", "pid=,rss=,etime=,time=", "-p", pids.joinToString(",")))
 
     private fun run(executable: String, args: List<String>): BoundedExec.Result =
         BoundedExec.run(listOf(executable) + args, timeoutMillis)

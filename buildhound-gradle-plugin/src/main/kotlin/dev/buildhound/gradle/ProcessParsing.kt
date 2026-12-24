@@ -34,19 +34,8 @@ internal object ProcessParsing {
         val space = trimmed.indexOf(' ')
         val pid = (if (space < 0) trimmed else trimmed.substring(0, space)).toLongOrNull() ?: return null
         val mainClass = if (space < 0) "" else trimmed.substring(space + 1).trim()
-        val role = roleFor(mainClass) ?: return null
+        val role = probedJvmRole(mainClass) ?: return null
         return pid to role
-    }
-
-    private fun roleFor(mainClass: String): ProcessRole? {
-        // jps prints the FQ main class (or a jar path); match the simple name.
-        val simple = mainClass.substringBefore(' ').substringAfterLast('.').substringAfterLast('/')
-        return when (simple) {
-            "GradleDaemon" -> ProcessRole.GRADLE_DAEMON
-            "KotlinCompileDaemon" -> ProcessRole.KOTLIN_DAEMON
-            "GradleWorkerMain" -> ProcessRole.GRADLE_WORKER
-            else -> null
-        }
     }
 
     /** Full `jstat -gc`/`-gccapacity` stdout is a header line then a values line; empty when malformed. */
@@ -126,23 +115,24 @@ internal object ProcessParsing {
         COMPACT_OBJECT_HEADERS.find(jinfoFlags)?.let { it.groupValues[1] == "+" }
 
     /**
-     * The three columns of one `ps -o rss=,etime=,time=` line (plan 104), split by whitespace.
+     * `ps -o pid=,rss=,etime=,time=` output (plans 104/118): one line per process, keyed by pid.
      *
-     * Robust rather than trusting: `ps` should print exactly one bare values line, but the parser
-     * takes the **last** non-blank line (so a stray header from a non-conforming `ps` is skipped)
-     * and returns null for any column the line did not carry. A ragged line therefore costs the
-     * missing fields only — the per-field degradation contract plan 029 established for the two
-     * separate execs this replaced.
+     * Robust rather than trusting: a line whose first column is not a pid (a stray header from a
+     * non-conforming `ps`) is skipped, and a column a line did not carry is null. A ragged line
+     * therefore costs the missing fields only.
      */
-    fun parsePsSnapshot(output: String): PsSnapshot? {
-        val line = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return null
-        val cells = line.split(WHITESPACE)
-        return PsSnapshot(
-            rss = cells.getOrNull(0),
-            etime = cells.getOrNull(1),
-            cpuTime = cells.getOrNull(2),
-        )
-    }
+    fun parsePsSnapshots(output: String): Map<Long, PsSnapshot> =
+        output.lineSequence().mapNotNull { line ->
+            val cells = line.trim().split(WHITESPACE)
+            val columns = cells.drop(1)
+            cells[0].toLongOrNull()?.let { pid ->
+                pid to PsSnapshot(
+                    rss = columns.getOrNull(0),
+                    etime = columns.getOrNull(1),
+                    cpuTime = columns.getOrNull(2),
+                )
+            }
+        }.toMap()
 
     /** Raw, unvalidated columns of a `ps` snapshot line; each is parsed by its own function. */
     data class PsSnapshot(val rss: String?, val etime: String?, val cpuTime: String?)
@@ -219,17 +209,34 @@ internal object ProcessParsing {
      * The fixed collector-selection allowlist (plan 065). A constant, not a DSL knob — widening it
      * is a follow-up plan's call, not a build's (see [parseGcCollector]'s widening warning).
      */
-    private val GC_COLLECTOR_FLAGS: List<Pair<Regex, GcCollector>> = listOf(
+    private val GC_COLLECTOR_BY_FLAG: Map<String, GcCollector> = linkedMapOf(
         "UseG1GC" to GcCollector.G1,
         "UseParallelGC" to GcCollector.PARALLEL,
         "UseZGC" to GcCollector.ZGC,
         "UseSerialGC" to GcCollector.SERIAL,
         "UseShenandoahGC" to GcCollector.SHENANDOAH,
         "UseEpsilonGC" to GcCollector.EPSILON,
-    ).map { (flag, collector) -> Regex("-XX:\\+$flag\\b") to collector }
+    )
+
+    val GC_COLLECTOR_FLAG_NAMES: Set<String> = GC_COLLECTOR_BY_FLAG.keys
+
+    private val GC_COLLECTOR_FLAGS: List<Pair<Regex, GcCollector>> =
+        GC_COLLECTOR_BY_FLAG.map { (flag, collector) -> Regex("-XX:\\+$flag\\b") to collector }
 
     /** An enabled `Use…GC`-shaped flag — the honest-`UNKNOWN` fallback input for a future collector. */
     private val ENABLED_GC_FLAG = Regex("-XX:\\+(Use\\w+GC)\\b")
 
-    private val COMPACT_OBJECT_HEADERS = Regex("-XX:([+-])UseCompactObjectHeaders\\b")
+    const val COMPACT_OBJECT_HEADERS_FLAG = "UseCompactObjectHeaders"
+
+    private val COMPACT_OBJECT_HEADERS = Regex("-XX:([+-])$COMPACT_OBJECT_HEADERS_FLAG\\b")
 }
+
+/** The probed role of a JVM's main class (or jar path, as `jps -l` prints it); null for any other JVM. */
+internal fun probedJvmRole(mainClass: String): ProcessRole? =
+    // Match the simple name.
+    when (mainClass.substringBefore(' ').substringAfterLast('.').substringAfterLast('/')) {
+        "GradleDaemon" -> ProcessRole.GRADLE_DAEMON
+        "KotlinCompileDaemon" -> ProcessRole.KOTLIN_DAEMON
+        "GradleWorkerMain" -> ProcessRole.GRADLE_WORKER
+        else -> null
+    }

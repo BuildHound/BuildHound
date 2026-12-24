@@ -180,11 +180,11 @@ class ProcessParsingTest {
         assertNull(ProcessParsing.parseCompactObjectHeaders(onlyHostile))
     }
 
-    // ---- plan 104: the merged `ps -o rss=,etime=,time=` snapshot ----
+    // ---- plan 104: the merged `ps` snapshot ----
 
     @Test
-    fun `the merged ps line splits into rss, etime and cpu time`() {
-        val snapshot = ProcessParsing.parsePsSnapshot("  524288 03:20:15 01:02:03\n")
+    fun `a ps line splits into rss, etime and cpu time, keyed by pid`() {
+        val snapshot = ProcessParsing.parsePsSnapshots(" 7  524288 03:20:15 01:02:03\n")[7]
         assertEquals("524288", snapshot?.rss)
         assertEquals("03:20:15", snapshot?.etime)
         assertEquals("01:02:03", snapshot?.cpuTime)
@@ -192,20 +192,20 @@ class ProcessParsingTest {
 
     @Test
     fun `a stray header line from a non-conforming ps is skipped`() {
-        // POSIX suppresses the header when every -o header override is empty, but the parser takes
-        // the last non-blank line rather than trusting that on every platform's ps.
-        val snapshot = ProcessParsing.parsePsSnapshot("  RSS ELAPSED TIME\n 1024 00:10 00:01\n")
+        // POSIX suppresses the header when every -o header override is empty, but the parser skips
+        // lines without a pid rather than trusting that on every platform's ps.
+        val snapshot = ProcessParsing.parsePsSnapshots("  PID  RSS ELAPSED TIME\n 7 1024 00:10 00:01\n")[7]
         assertEquals("1024", snapshot?.rss)
         assertEquals("00:01", snapshot?.cpuTime)
     }
 
     @Test
     fun `a ragged ps line costs only the missing columns`() {
-        val snapshot = ProcessParsing.parsePsSnapshot("1024 00:10\n")
+        val snapshot = ProcessParsing.parsePsSnapshots("7 1024 00:10\n")[7]
         assertEquals(1L, snapshot?.rss?.let(ProcessParsing::rssMb))
         assertEquals(10L, snapshot?.etime?.let(ProcessParsing::uptimeSeconds))
         assertNull(snapshot?.cpuTime)
-        assertNull(ProcessParsing.parsePsSnapshot("   \n\n"))
+        assertEquals(emptyMap(), ProcessParsing.parsePsSnapshots("   \n\n"))
     }
 
     @Test
