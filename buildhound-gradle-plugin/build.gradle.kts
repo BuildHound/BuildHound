@@ -186,7 +186,7 @@ gradlePlugin {
 
 // The Plugin Portal publishes only this project. Bundle the three internal runtime projects and
 // kotlinx-serialization so consumers do not need unpublished dev.buildhound Maven coordinates.
-// Gradle itself supplies Kotlin stdlib (2.0 at our Gradle 8.14 floor); embedding the build's 2.4
+// Gradle itself supplies Kotlin stdlib (2.0 at our Gradle 8.14 floor); embedding the build's 2.5
 // stdlib would violate architecture §2 rule 10. Serialization keeps its public package because the
 // addon SPI exposes JsonElement; relocating it would rewrite that binary contract and break every
 // separately compiled contributor. Plugin Publish automatically selects shadowJar and classifies
