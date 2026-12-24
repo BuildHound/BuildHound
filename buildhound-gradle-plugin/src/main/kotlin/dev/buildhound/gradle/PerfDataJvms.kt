@@ -4,6 +4,8 @@ import dev.buildhound.commons.payload.ProcessRole
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermission
 
 /**
  * One probed JVM. [stats] uses `jstat` column names and units, whichever source produced it, so
@@ -21,42 +23,79 @@ internal data class ProbedJvm(
 internal class PerfDataJvms(
     private val directory: Path = defaultDirectory(),
     private val ownPid: Long = ProcessHandle.current().pid(),
-    private val isAlive: (Long) -> Boolean = { ProcessHandle.of(it).map(ProcessHandle::isAlive).orElse(false) },
+    private val processStartMillis: (Long) -> Long? = ::startOfLiveProcess,
 ) {
     /**
      * Null when this JVM's own file is missing or unreadable: then the directory is not where HotSpot
      * writes on this machine (or perf data is off), and an empty answer would be wrong rather than empty.
+     * Also null when another user could have put files there. Any other JVM's unreadable file only leaves
+     * that JVM out.
      */
     fun list(): List<ProbedJvm>? = runCatching {
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return null
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) || !onlyWritableByUser()) return null
         if (HsPerfData.read(directory.resolve(ownPid.toString())) == null) return null
         val pids = Files.list(directory).use { files ->
-            files.map { it.fileName.toString().toLongOrNull() }.toList().filterNotNull()
+            // HotSpot's own names only: "007" would be a second row for pid 7.
+            files.map { file -> file.fileName.toString().let { name -> name.toLongOrNull()?.takeIf { "$it" == name } } }
+                .toList().filterNotNull()
         }
-        // A killed JVM leaves its file behind, so liveness is checked separately.
-        pids.sorted().filter(isAlive).mapNotNull { pid ->
-            val counters = HsPerfData.read(directory.resolve(pid.toString()))
-            val role = counters?.let { probedJvmRole(it.mainClass) }
-            role?.let {
-                ProbedJvm(pid, it, jstatColumns(counters.longs), counters.longs[HsPerfData.VM_BEGIN_TIME])
-            }
-        }
+        pids.sorted().mapNotNull(::probed)
     }.getOrNull()
+
+    /**
+     * A killed JVM leaves its file behind and its pid can be reused. The file belongs to the live
+     * process only if that process is no younger than the VM the file describes.
+     */
+    private fun probed(pid: Long): ProbedJvm? {
+        val processStart = processStartMillis(pid) ?: return null
+        val counters = HsPerfData.read(directory.resolve(pid.toString())) ?: return null
+        val role = counters.role ?: return null
+        val vmStart = counters.longs[HsPerfData.VM_BEGIN_TIME] ?: return null
+        if (pid != ownPid && processStart > vmStart + CLOCK_TOLERANCE_MS) return null
+        return ProbedJvm(pid, role, jstatColumns(counters.longs), vmStart)
+    }
+
+    /**
+     * The checks HotSpot makes before it uses the directory: in a shared `/tmp` another user can create
+     * it first. Without POSIX attributes (Windows) the temp directory is already per user.
+     */
+    private fun onlyWritableByUser(): Boolean {
+        val view = Files.getFileAttributeView(
+            directory, PosixFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS,
+        ) ?: return true
+        val attributes = view.readAttributes()
+        return attributes.owner().name == System.getProperty("user.name") &&
+            attributes.permissions().none {
+                it == PosixFilePermission.GROUP_WRITE || it == PosixFilePermission.OTHERS_WRITE
+            }
+    }
 
     companion object {
         private const val BYTES_PER_KB = 1024.0
 
-        private fun defaultDirectory(): Path =
-            Path.of(System.getProperty("java.io.tmpdir"), "hsperfdata_" + System.getProperty("user.name"))
+        /** The OS derives a process's start from boot time, which moves when the clock is adjusted. */
+        private const val CLOCK_TOLERANCE_MS = 60_000L
+
+        /** On Linux HotSpot always uses `/tmp`, whatever `java.io.tmpdir` says. */
+        fun defaultDirectory(
+            os: String = System.getProperty("os.name"),
+            tmpDir: String = System.getProperty("java.io.tmpdir"),
+        ): Path = Path.of(if (os == "Linux") "/tmp" else tmpDir, "hsperfdata_" + System.getProperty("user.name"))
+
+        /** Null when the process is gone or its start is unknown. */
+        private fun startOfLiveProcess(pid: Long): Long? =
+            ProcessHandle.of(pid).filter(ProcessHandle::isAlive)
+                .flatMap { it.info().startInstant() }.map { it.toEpochMilli() }.orElse(null)
 
         /** Sizes in KB and `GCT` in seconds, as `jstat -gc` and `-gccapacity` print them. */
         fun jstatColumns(counters: Map<String, Long>): Map<String, Double> = buildMap {
             HsPerfData.KB_COLUMNS.forEach { (column, counter) ->
                 counters[counter]?.let { put(column, it / BYTES_PER_KB) }
             }
-            val gcTicks = HsPerfData.GC_TIMES.mapNotNull(counters::get)
+            // A collector that never collects (Epsilon) has no time counters; `jstat` prints 0 for it.
+            val gcTicks = HsPerfData.GC_TIMES.sumOf { counters[it] ?: 0L }
             val frequency = counters[HsPerfData.HRT_FREQUENCY]?.takeIf { it > 0 }
-            if (gcTicks.isNotEmpty() && frequency != null) put("GCT", gcTicks.sum() / frequency.toDouble())
+            if (frequency != null) put("GCT", gcTicks / frequency.toDouble())
         }
     }
 }

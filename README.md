@@ -156,8 +156,10 @@ over an override, which wins over the built-in default (plan 027).
 > consent; the plugin then logs a one-time notice that a Gradle upgrade may silently stop that signal.
 > Capture never fails the build (every path is reflection-guarded). See
 > [architecture §7](docs/architecture.md#7-decision-log) (plan 074) for why this is quarantined in its
-> own module rather than living in core. Each payload contains only what that build enabled, even when a
-> configuration-cache hit reuses a daemon in which an earlier build opted in (plan 075).
+> own module rather than living in core. Each payload contains only what that build enabled and captured
+> itself, even when a configuration-cache hit reuses a daemon in which an earlier build opted in. A
+> toggle that was off in the daemon's previous build may capture nothing on a configuration-cache hit;
+> capture resumes with the next build that enables it (plan 075).
 
 > **Disabling JUnit XML reports (`reports.junitXml.required = false`).** Gradle's own performance
 > guide suggests turning this off "if you use a Build Scan" — but BuildHound's test collection (the

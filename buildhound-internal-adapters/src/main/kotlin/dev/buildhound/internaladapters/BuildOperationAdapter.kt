@@ -33,11 +33,13 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
     }
 
     override fun started(descriptor: BuildOperationDescriptor, event: OperationStartEvent) {
+        // The build boundary comes before any toggle; it also opens capture on a CC hit (plan 075).
+        if (isRootBuild(descriptor)) state.buildStarted()
+        val acc = state.capturing() ?: return // before the toggle: see [InternalAdaptersState.capturing]
         // Task/parent correlation is only consumed by the cache data paths in finished() — gate it on
         // the cache toggle so a build that enabled *only* a warning catcher accumulates nothing here.
         if (!state.collectCacheOrigins()) return
         runCatching {
-            val acc = state.accumulator()
             val id = descriptor.id?.id ?: return
             descriptor.parentId?.id?.let { acc.parentOf[id] = it }
             val details = descriptor.details
@@ -55,13 +57,14 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
      * absolute paths). Deduped + bounded in the accumulator; scrubbed by the collector.
      */
     override fun progress(operationIdentifier: OperationIdentifier, event: OperationProgressEvent) {
+        val acc = state.capturing() ?: return
         if (!state.collectDeprecations()) return
         runCatching {
             val details = event.details ?: return
             if (!isType(details, DEPRECATION_DETAILS_TYPE)) return
             val summary = callString(details, "getSummary") ?: return
             val advice = callString(details, "getAdvice")
-            state.accumulator().addDeprecation(if (advice != null) "$summary $advice" else summary)
+            acc.addDeprecation(if (advice != null) "$summary $advice" else summary)
         }
     }
 
@@ -69,11 +72,11 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
     // branches would hide the one-to-one mapping between result types and accumulator mutations.
     @Suppress("CyclomaticComplexMethod")
     override fun finished(descriptor: BuildOperationDescriptor, event: OperationFinishEvent) {
+        if (isRootBuild(descriptor)) state.buildFinished()
         // Cache origin/key accumulation is gated on its own toggle (plan 074): deprecations ride the
         // progress() path above, so a deprecations-only build must not collect cache telemetry here.
-        if (!state.collectCacheOrigins()) return
+        val acc = state.capturing()?.takeIf { state.collectCacheOrigins() } ?: return
         runCatching {
-            val acc = state.accumulator()
             val result = event.result ?: return
             val opId = descriptor.id?.id
             when {
@@ -119,6 +122,14 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
             }
         }
     }
+
+    /**
+     * Gradle's root operation: one per invocation, on a CC hit too. If a Gradle version renames it, no
+     * capture opens on a CC hit, so that build reports nothing instead of another build's rows.
+     */
+    private fun isRootBuild(descriptor: BuildOperationDescriptor): Boolean =
+        descriptor.parentId == null &&
+            runCatching { descriptor.details?.let { isType(it, RUN_BUILD_DETAILS_TYPE) } }.getOrNull() == true
 
     private fun saltOrNull(): ByteArray? {
         state.salt()?.let { return it }
@@ -180,6 +191,9 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
         runCatching { (obj.javaClass.getMethod(method).invoke(obj) as? Number)?.toLong() }.getOrNull()
 
     private companion object {
+        // Implemented by an anonymous class, so it is matched as an interface name (Gradle 9.9.4).
+        const val RUN_BUILD_DETAILS_TYPE = "org.gradle.launcher.exec.RunBuildBuildOperationType\$Details"
+
         // Verified against Gradle 9.6.1: the deprecation progress detail impl
         // (DefaultDeprecatedUsageProgressDetails) implements this interface. Matched by name via
         // reflection so a package rename on another version degrades to no capture, never a crash.

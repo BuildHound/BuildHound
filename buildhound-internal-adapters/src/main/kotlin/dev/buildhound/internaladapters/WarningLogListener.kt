@@ -22,12 +22,13 @@ class WarningLogListener : OutputEventListener {
     private val state = InternalAdaptersState
 
     override fun onOutput(event: OutputEvent) {
+        val acc = state.capturing() ?: return // before the toggle: see [InternalAdaptersState.capturing]
         if (state.collectLogWarnings()) {
             runCatching {
                 val logEvent = event as? LogEvent
                 val message = logEvent?.takeIf(::isWarn)?.message
                 if (!message.isNullOrBlank()) {
-                    state.accumulator().addLogWarning(message)
+                    acc.addLogWarning(message)
                 }
             }
         }

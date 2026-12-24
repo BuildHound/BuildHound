@@ -165,7 +165,7 @@ connectors, OSS-launch hardening) are delivered; item 1's flaky detection shippe
 2. **Plan 075 — internal-adapters CC-hit toggle rehydration**: a warm-daemon configuration-cache
    hit can still replay an internal-adapters capture toggle enabled earlier in that daemon's
    life, even when the current build's `buildhound { internalAdapters { } }` block has everything
-   off. Design and a `@Disabled` acceptance test already exist; the fix itself hasn't landed.
+   off. **Implemented December 2026**; see the plan for the remaining one-build capture loss.
 
 Plan 055 (GitHub Actions job-summary + `cache-provider: basic` positioning) was drafted in the
 same batch as plans 051–076 but is not implemented and not currently in flight.

@@ -48,7 +48,8 @@ internal class JvmFlagCache {
 /**
  * This JVM's flags from the platform's diagnostic bean, without a subprocess. Rendered in `jinfo`'s
  * syntax so both sources share the [ProcessParsing] allowlist; like `jinfo -flags`, it leaves out
- * options still at their default.
+ * options still at their default. The bean can only be asked for known names, so a collector missing from
+ * [ProcessParsing.GC_COLLECTOR_FLAG_NAMES] is null here and `UNKNOWN` through `jinfo`.
  */
 internal fun ownJvmFlags(): JvmFlags? = runCatching {
     val bean = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean::class.java) ?: return null

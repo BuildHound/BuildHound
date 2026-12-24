@@ -1,5 +1,6 @@
 package dev.buildhound.gradle
 
+import dev.buildhound.commons.payload.ProcessRole
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -10,16 +11,17 @@ import java.nio.file.Path
  * Reads the counters a HotSpot JVM publishes in `<tmp>/hsperfdata_<user>/<pid>` (plan 118), the file
  * behind `jps` and `jstat`. Reading it in-process avoids starting a JVM for each of those tools.
  *
- * Only [COUNTERS] are kept. The file also holds JVM arguments and system properties, which can contain
- * secrets, so nothing else leaves the parser and `sun.rt.javaCommand` is cut to its main class here.
+ * The file also holds JVM arguments and system properties, which can contain secrets. Only [COUNTERS]
+ * and a role derived from the main class leave the parser; no text from the file does.
  *
- * The layout (version 2.0) is a HotSpot detail, not a specification: every offset is bounds-checked,
- * and anything unexpected yields null so the caller can fall back to the tools.
+ * The layout (version 2.0) is a HotSpot detail, not a specification: every entry must lie inside the
+ * used part of the file and its name and value inside the entry, or the result is null. That also keeps
+ * parsing linear in the file size.
  */
 internal object HsPerfData {
 
     /** The subset of one JVM's counters the process probe uses. */
-    data class Counters(val mainClass: String, val longs: Map<String, Long>)
+    data class Counters(val role: ProcessRole?, val longs: Map<String, Long>)
 
     fun read(file: Path): Counters? = runCatching {
         // Regular files only: opening a FIFO could block, and a symlink could point anywhere.
@@ -37,30 +39,52 @@ internal object HsPerfData {
         buffer.order(
             if (buffer.get(BYTE_ORDER_OFFSET) == 0.toByte()) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
         )
+        val used = buffer.getInt(USED_OFFSET)
         var offset = buffer.getInt(ENTRY_OFFSET_OFFSET)
+        require(used <= bytes.size && offset >= PROLOGUE_BYTES)
         val longs = HashMap<String, Long>()
-        var mainClass: String? = null
+        var role: ProcessRole? = null
         repeat(buffer.getInt(ENTRY_COUNT_OFFSET)) {
-            val length = buffer.getInt(offset)
-            if (length <= 0) return null
-            val name = bytes.cString(offset + buffer.getInt(offset + ENTRY_NAME), offset + length)
-            val vectorLength = buffer.getInt(offset + ENTRY_VECTOR_LENGTH)
-            val data = offset + buffer.getInt(offset + ENTRY_DATA)
+            val entry = Entry(buffer, offset, used)
+            val name = entry.text(ENTRY_NAME)
             when {
-                name == JAVA_COMMAND ->
-                    mainClass = bytes.cString(data, data + vectorLength).substringBefore(' ')
-                name in COUNTERS && vectorLength == 0 && buffer.get(offset + ENTRY_TYPE) == TYPE_LONG ->
-                    longs[name] = buffer.getLong(data)
+                // The first word is the main class or a JAR path; its arguments are never decoded.
+                name == JAVA_COMMAND -> role = probedJvmRole(entry.text(ENTRY_DATA, delimiter = ' '))
+                name in COUNTERS && entry.isLong -> longs[name] = entry.long()
             }
-            offset += length
+            offset += entry.length
         }
-        mainClass?.let { Counters(it, longs) }
+        Counters(role, longs)
     }.getOrNull()
 
-    private fun ByteArray.cString(start: Int, limit: Int): String {
-        var end = start
-        while (end < limit && this[end] != 0.toByte()) end++
-        return String(this, start, end - start, Charsets.UTF_8)
+    /** One entry; creating it or reading from it throws when a range leaves the entry. */
+    private class Entry(private val buffer: ByteBuffer, private val start: Int, used: Int) {
+        val length: Int = buffer.getInt(start)
+
+        init {
+            // Subtracting, so a huge length cannot overflow past the check.
+            require(length >= ENTRY_HEADER_BYTES && length <= used - start)
+        }
+
+        val isLong: Boolean
+            get() = buffer.getInt(start + ENTRY_VECTOR_LENGTH) == 0 && buffer.get(start + ENTRY_TYPE) == TYPE_LONG
+
+        fun long(): Long = buffer.getLong(start + relative(ENTRY_DATA, Long.SIZE_BYTES))
+
+        fun text(field: Int, delimiter: Char = NUL): String {
+            val from = start + relative(field, 1)
+            var end = from
+            while (end < start + length && buffer.get(end) != NUL.code.toByte() &&
+                buffer.get(end) != delimiter.code.toByte()
+            ) {
+                end++
+            }
+            return String(buffer.array(), from, end - from, Charsets.UTF_8)
+        }
+
+        /** The entry-relative offset stored in [field], with [size] bytes after it inside this entry. */
+        private fun relative(field: Int, size: Int): Int =
+            buffer.getInt(start + field).also { require(it >= ENTRY_HEADER_BYTES && it <= length - size) }
     }
 
     const val HRT_FREQUENCY = "sun.os.hrt.frequency"
@@ -94,12 +118,16 @@ internal object HsPerfData {
     private const val BYTE_ORDER_OFFSET = 4
     private const val MAJOR_VERSION_OFFSET = 5
     private const val ACCESSIBLE_OFFSET = 7
+    private const val USED_OFFSET = 8
     private const val ENTRY_OFFSET_OFFSET = 24
     private const val ENTRY_COUNT_OFFSET = 28
+    private const val PROLOGUE_BYTES = 32
     private const val SUPPORTED_MAJOR: Byte = 2
+    private const val ENTRY_HEADER_BYTES = 20
     private const val ENTRY_NAME = 4
     private const val ENTRY_VECTOR_LENGTH = 8
     private const val ENTRY_TYPE = 12
     private const val ENTRY_DATA = 16
     private const val TYPE_LONG = 'J'.code.toByte()
+    private const val NUL = '\u0000'
 }

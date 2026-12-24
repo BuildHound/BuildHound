@@ -24,17 +24,19 @@ JDK 21 and 26 with G1, Parallel, Serial and ZGC: the counters equal the `jstat` 
 including which columns are absent.
 
 - `HsPerfData` parses the file: magic and bounds checked, size capped, a fixed allowlist of counters
-  kept. `sun.rt.javaCommand` is reduced to its main class while parsing, because its arguments can hold
-  secrets (spec §3.7).
-- `PerfDataJvms` lists the current user's live JVMs and maps the counters onto `jstat` column names, so
+  returned. `sun.rt.javaCommand` is decoded only up to its first space and reduced to a role, because its
+  arguments can hold secrets (spec §3.7) and its first word can be a JAR path.
+- `PerfDataJvms` trusts the directory only if the current user owns it and nobody else can write to it,
+  as HotSpot does. It skips files whose pid now belongs to a younger process, and maps the counters onto `jstat` column names, so
   `ProcessParsing`'s pinned heap and GC math is unchanged.
 - **Flags** (max heap, collector, compact headers) cannot change during a JVM's life. The daemon's own
   come from `HotSpotDiagnosticMXBean`; another JVM's come from one `jinfo`, cached in the daemon by pid
   plus JVM start time. Only the parsed typed values are cached.
-- **`ps`** runs once for all pids instead of once per pid.
+- **`ps`** runs once for all pids instead of once per pid, and before `jinfo`, so an unresponsive peer JVM
+  cannot cost the others their `ps` values.
 - **Fallback:** when the running daemon cannot find its own file (perf data disabled, unusual temp
   directory), the existing `jps`/`jstat` path runs unchanged. The internal fake-`jps` test seam also
-  selects it.
+  selects it. Another JVM's unreadable file only leaves that JVM out.
 
 In a warm daemon the probe therefore costs one `ps`.
 
@@ -52,9 +54,10 @@ In a warm daemon the probe therefore costs one `ps`.
 - **The file layout is a HotSpot detail**, not a specification. It has been version 2.0 since JDK 1.5,
   and any mismatch falls back to the tools.
 - **Other users' JVMs:** root's `jps` lists every user's JVMs; this lists only the current user's.
-- **Privacy:** no new field. The file also holds JVM arguments and system properties, which the
-  allowlist never reads.
-- **Never fail, never hang:** regular files only, bounded reads, everything guarded.
+- **Privacy:** no new field. The file also holds JVM arguments and system properties. They are read
+  into memory with the rest of the file, but never decoded, kept or logged.
+- **Never fail, never hang:** regular files only, bounded reads, everything guarded. Every offset must stay
+  inside its entry, which keeps parsing linear: a crafted 1 MB file took a reviewer's run 12 s before.
 
 ## 6. Exit criteria
 

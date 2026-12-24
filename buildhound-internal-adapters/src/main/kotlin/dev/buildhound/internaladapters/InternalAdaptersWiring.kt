@@ -103,20 +103,9 @@ object InternalAdaptersWiring {
             // that has only ever run all-off builds.
             if (!anyEnabled) return@runCatching
 
-            // The build-operation listener feeds BOTH cache origins (finished/started) and deprecations
-            // (progress); register it once per daemon when either rides it. Register-then-confirm: if
-            // addListener throws, release the claim so a later build retries rather than losing capture
-            // for the JVM's life (review finding, plan 038).
-            if ((collectCacheOrigins || collectDeprecations) && InternalAdaptersState.claimRegistration()) {
-                runCatching { registerBuildOpListener(settings) }
-                    .onFailure {
-                        InternalAdaptersState.releaseRegistration()
-                        logger.warn(
-                            "[buildhound-internal-adapters] listener registration failed (no capture this daemon): {}",
-                            it.message,
-                        )
-                    }
-            }
+            // Every catcher needs the build-operation listener: it feeds cache origins and deprecations,
+            // and it marks where a build starts and ends (plan 075). So without it, register nothing.
+            if (!ensureBuildOpListener(settings)) return@runCatching
 
             // Version gate: a Gradle outside the tested range degrades to best-effort capture (the
             // reflection guards handle per-field mismatches) — surface it once so a break is diagnosable.
@@ -168,6 +157,23 @@ object InternalAdaptersWiring {
 
     // --- Internal-Gradle-API touch points. Reached only from a toggle-guarded branch above, so their
     // referenced classes link only on consent. ---
+
+    /**
+     * Registers the build-operation listener once per daemon; false when it is unavailable. If
+     * addListener throws, the claim is released so a later build retries rather than losing capture for
+     * the JVM's life (review finding, plan 038).
+     */
+    private fun ensureBuildOpListener(settings: Settings): Boolean =
+        !InternalAdaptersState.claimRegistration() ||
+            runCatching { registerBuildOpListener(settings) }
+                .onFailure {
+                    InternalAdaptersState.releaseRegistration()
+                    logger.warn(
+                        "[buildhound-internal-adapters] listener registration failed (no capture this build): {}",
+                        it.message,
+                    )
+                }
+                .isSuccess
 
     private fun registerBuildOpListener(settings: Settings) {
         val gradle = settings.gradle as GradleInternal

@@ -360,12 +360,12 @@ constructor(
                     settings = settings,
                     graph = graph,
                     collectCacheOrigins =
-                        telemetryOn && extension.internalAdapters.collectCacheOrigins.get(),
+                        telemetryOn && extension.internalAdapters.collectCacheOrigins.getOrElse(false),
                     collectDeprecations =
-                        telemetryOn && extension.internalAdapters.collectDeprecations.get(),
+                        telemetryOn && extension.internalAdapters.collectDeprecations.getOrElse(false),
                     collectLogWarnings =
-                        telemetryOn && extension.internalAdapters.collectLogWarnings.get(),
-                    perFileHashes = telemetryOn && extension.internalAdapters.perFileHashes.get(),
+                        telemetryOn && extension.internalAdapters.collectLogWarnings.getOrElse(false),
+                    perFileHashes = telemetryOn && extension.internalAdapters.perFileHashes.getOrElse(false),
                 )
             }
                 .onFailure {
@@ -661,7 +661,9 @@ constructor(
                 settings.providers.provider {
                     extension.enabled.get() &&
                         extension.mode.get() != TelemetryMode.DISABLED &&
-                        toggle.get()
+                        // A toggle wired to an absent provider means off. A throw here would
+                        // surface in the finalizer and cost the whole payload.
+                        toggle.getOrElse(false)
                 }
             }
             spec.parameters.collectCacheOrigins.set(

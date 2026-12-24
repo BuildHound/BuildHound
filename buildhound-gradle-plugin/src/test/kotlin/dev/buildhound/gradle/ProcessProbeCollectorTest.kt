@@ -117,7 +117,7 @@ class ProcessProbeCollectorTest {
         val jvms = listOf(jvm(1), jvm(2))
 
         val first = collector(tools, jvms, cache, ownPid = 1).collect()
-        assertEquals(listOf("jinfoFlags(2)", "psSnapshots([1, 2])"), tools.calls)
+        assertEquals(listOf("psSnapshots([1, 2])", "jinfoFlags(2)"), tools.calls)
         assertEquals(listOf<Long?>(512, 4096), first.map { it.configuredXmxMb }, "own flags come from the bean")
         assertEquals(listOf<Long?>(2, 2), first.map { it.heapMaxMb })
         assertEquals(listOf<Long?>(1024, 1024), first.map { it.rssMb })
@@ -146,13 +146,13 @@ class ProcessProbeCollectorTest {
     }
 
     @Test
-    fun `a jinfo timeout skips every later exec but keeps the statistics already read`() {
+    fun `a jinfo timeout skips every later jinfo but keeps what was already read for every JVM`() {
         val tools = FakeTools(jinfoResult = BoundedExec.Result.TimedOut)
         val result = collector(tools, listOf(jvm(1), jvm(2))).collect()
 
-        assertEquals(listOf("jinfoFlags(1)"), tools.calls)
+        assertEquals(listOf("psSnapshots([1, 2])", "jinfoFlags(1)"), tools.calls)
         assertEquals(listOf<Long?>(2, 2), result.map { it.heapMaxMb })
-        assertTrue(result.all { it.rssMb == null && it.configuredXmxMb == null })
+        assertTrue(result.all { it.rssMb == 1024L && it.configuredXmxMb == null })
     }
 
     @Test
