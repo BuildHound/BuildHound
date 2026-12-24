@@ -144,7 +144,8 @@ its own Gradle wrapper (a different Gradle version on purpose — see below).
 > **JDK 21+** is required for all three (the plugin's floor). Both samples' `settings.gradle.kts`
 > assert it and fail fast otherwise. If your default JDK cannot provision the plugin's build
 > toolchain (JDK 26 via foojay), set `buildhound.toolchain=21` in your user `gradle.properties` or
-> pass `-Pbuildhound.toolchain=21`.
+> pass `-Pbuildhound.toolchain=21`. `buildhound-server` itself needs 25 or newer, so use
+> `-Pbuildhound.toolchain=25` to run or build the server from this repository.
 
 ### `springboot-legacy/` — a big, deliberately mis-configured build
 

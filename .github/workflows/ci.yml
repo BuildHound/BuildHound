@@ -276,7 +276,13 @@ jobs:
               exit 1
             fi
           done
-          echo "smoke ok: /health + dashboard + docs resources served"
+          # The deploy healthcheck runs inside the container, where a base image may lack its tools.
+          # Run the exact commands the stacks use: a broken one leaves zero healthy replicas.
+          for stack in deploy/dokploy/stack.yaml deploy/dokploy/staging-stack.yaml; do
+            mapfile -t probe < <(yq -r '.services.server.healthcheck.test[1:][]' "$stack")
+            docker exec buildhound-server "${probe[@]}" || { echo "healthcheck from $stack failed in the image" >&2; exit 1; }
+          done
+          echo "smoke ok: /health + dashboard + docs resources served, deploy healthchecks pass"
 
       # Advisory (plan 042, arch §4.7): surfaces CVEs and an SBOM as an artifact without gating
       # merges, hence continue-on-error on each step rather than on the job.
