@@ -104,8 +104,9 @@ abstract class InternalAdaptersSpec {
 
 /**
  * `processProbe { ... }` (spec §3.4/§3.6, plan 029): one end-of-build snapshot of the daemon /
- * Kotlin / worker JVMs (heap used-vs-configured, GC time, RSS) via bounded `jps`/`jstat`/`jinfo`/`ps`
- * execs. Read-only, never fails or hangs the build; yields `processes: []` when JDK tools are absent.
+ * Kotlin / worker JVMs (heap used-vs-configured, GC time, RSS) from their JVM perf data plus bounded
+ * `ps`/`jinfo` execs, with `jps`/`jstat` as the fallback (plan 118). Read-only, never fails or hangs the
+ * build; a missing tool drops only the fields it provides.
  */
 abstract class ProcessProbeSpec {
     /** Collect the JVM process snapshot (default true). */

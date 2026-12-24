@@ -8,9 +8,8 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * Contributes `extensions["internalAdapters"]` (plan 038) — the ServiceLoader-discovered
- * [BuildHoundExtensionContributor] core's finalizer evaluates (plan 039). Reads-and-clears the
- * daemon-static [InternalAdaptersState] accumulator (so the next build starts clean even on a CC
- * hit, where core's Flow finalizer still runs) and assembles the versioned
+ * [BuildHoundExtensionContributor] core's finalizer evaluates (plan 039). Takes the rows
+ * [InternalAdaptersState.settleBuild] kept for this build (plan 075) and assembles the versioned
  * [InternalAdaptersPayload]: salted cache keys, classified origin, caching-disabled reason, and the
  * config-time dependency edges
  * + cache-avoided time core threads into `DerivedMetricsCalculator`. Never throws (the registry
@@ -21,12 +20,9 @@ class InternalAdaptersCollector : BuildHoundExtensionContributor {
     override val addonId: String = InternalAdaptersPayload.EXTENSION_KEY
 
     override fun contribute(context: ExtensionContributionContext): JsonElement? {
-        // Read-and-clear both the per-task capture AND this build's edges in one take (edges live
-        // on
-        // the accumulator, so a CC-hit build — where `whenReady` didn't run — sees empty edges and
-        // a
-        // null criticalPath rather than another invocation's stale graph).
-        val acc = InternalAdaptersState.takeAccumulator()
+        // The edges live on the accumulator too, so a CC-hit build — where `whenReady` didn't run —
+        // sees empty edges and a null criticalPath rather than another invocation's stale graph.
+        val acc = InternalAdaptersState.takeSettled() ?: return null
         val edges = acc.edges
         if (
             acc.byPath.isEmpty() &&

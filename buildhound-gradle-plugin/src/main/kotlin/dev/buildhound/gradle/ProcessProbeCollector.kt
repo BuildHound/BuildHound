@@ -30,10 +30,11 @@ internal class ProcessProbeCollector(
         val probe = Probe(onTimeout, onFailure)
         val jvms = perfData()?.also(flagCache::retain) ?: jvmsFromTools(probe)
         if (jvms.isEmpty()) return emptyList()
-        val flags = jvms.associate { it.pid to flagsOf(it, probe) }
+        // `ps` first: it covers every JVM, while a `jinfo` can hang on one unresponsive peer.
         val ps = probe.stdout("ps") { tools.psSnapshots(jvms.map(ProbedJvm::pid)) }
             ?.let(ProcessParsing::parsePsSnapshots)
             .orEmpty()
+        val flags = jvms.associate { it.pid to flagsOf(it, probe) }
         return jvms.map { jvm -> collected(jvm, flags[jvm.pid], ps[jvm.pid]) }
     }
 

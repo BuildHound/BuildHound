@@ -66,20 +66,32 @@ configuration-cache entry, so on a hit it receives the toggles of the build that
    the master switch, as in `whenReady`).
 2. The finalizer's first step, **before** the `enabled`/`mode` short-circuits, calls
    `InternalAdaptersState.settleBuild(...)`. It sets the daemon-static toggles to this build's intent,
-   then drops every captured stream this build did not enable. The collector afterwards can only emit
-   consented data, and a disabled build leaves no rows behind for a later one.
+   closes capture, and hands the collector a copy holding only the streams this build enabled.
 3. The dropped-warning count is split per stream, so a retained stream never reports drops from a
    discarded one.
 
+4. **Build boundaries (added after review).** Settling alone left two gaps, both reproduced by
+   reviewers: a listener callback already past its toggle check could add a row after the finalizer had
+   filtered, and rows logged after the finalizer, or by a build of another project in the same daemon,
+   reached the next opted-in payload. The second predates this plan. The build-operation listener now
+   opens a fresh accumulator when Gradle's root "Run build" operation starts, which also happens on a
+   cache hit (checked on Gradle 9.9.4), and capture is closed from settling until then. Listeners read
+   the accumulator *before* the toggle, so a late callback holds the discarded one. A root operation that
+   ends without settling (no plugin, another classloader's copy of it, or an early failure) turns the
+   toggles off. The WARN-log catcher now also needs the build-operation listener.
+5. A toggle wired to an absent provider counts as off. The first version let it throw, which failed the
+   build when Gradle stored the configuration-cache entry.
+
 `settleBuild` touches only module state, so no internal Gradle type is linked for an all-off build.
 
-**What this guarantees, precisely:** no build's payload contains a stream that build did not enable.
-Until its finalizer runs, an all-off hit following a toggle-on build can still hold captured rows in
-daemon memory; they are discarded there and never serialized.
+**What this guarantees, precisely:** a build's payload contains only streams that build enabled, and only
+rows captured during that build. Until it ends, an all-off hit following a toggle-on build, or a single
+build without the plugin, can still hold captured rows in daemon memory; they are never serialized.
 
 **Accepted trade-off:** after an all-off build, a toggle-on build that *hits* the cache captures nothing,
 because nothing can re-arm the listener before its first task. Its own finalizer re-arms the toggles, so
-the next build captures again. Today the same loss follows an all-off cache miss and lasts until the next
+the next build captures again, provided this daemon already registered the listeners (only a cache miss
+does). A build without the plugin costs the next opted-in hit its capture in the same way. Today the same loss follows an all-off cache miss and lasts until the next
 miss, so this is an improvement there and a one-build loss after an all-off hit. Losing a diagnostic
 sample is preferred over holding data without consent.
 
@@ -92,6 +104,11 @@ sample is preferred over holding data without consent.
   input that defeats reuse.
 - Functional: a disabled CC-hit build after a toggle-on build leaves no rows for a later enabled build.
 - Functional: a toggle-on hit after an all-off build re-arms capture for the build after it.
+- Functional: rows logged after the finalizer, and by a project without the plugin, never reach the next
+  opted-in payload, on a miss or a hit; a toggle wired to an absent provider keeps the build and payload.
+- Unit: a callback in flight during settling reaches neither payload; nothing is captured between builds.
+- The cache-hit tests share one daemon per class instead of `freshDaemon()` (plan 114's rule), because
+  state surviving between builds in a warm daemon is what they test.
 - Unit: `settleBuild` drops exactly the streams that are off, including their drop counts.
 
 ## 6. Exit criteria

@@ -12,10 +12,12 @@ import java.util.concurrent.atomic.AtomicReference
  * **execution time** — no config-phase capture, so it is CC-safe (the `DaemonState` precedent).
  *
  * The `BuildOperationListenerManager` is daemon-scoped: a registered listener persists across builds
- * in a warm daemon (this is why capture survives a CC hit — spike result). Two guards keep that from
- * leaking across builds: registration happens **once per daemon** ([claimRegistration]); the
- * accumulated per-task data is **read-and-cleared** by the collector each build ([takeAccumulator]) —
- * core's Flow finalizer runs every build (including CC hits), so the next build always starts clean.
+ * in a warm daemon (this is why capture survives a CC hit — spike result), and it also sees builds of
+ * other projects, including ones that never applied this plugin. Registration therefore happens **once
+ * per daemon** ([claimRegistration]), and rows are kept only **inside one build** (plan 075): capture
+ * opens at Gradle's root "Run build" operation ([buildStarted]) and closes when core's Flow finalizer
+ * settles the build ([settleBuild]), or at the end of the root operation if it never did ([buildFinished]).
+ * While closed, [capturing] is null and the listeners drop what they see.
  * The stable-per-daemon facts (salt, gradle version, per-file opt-in, dependency edges) persist across
  * CC hits deliberately — they don't change on a CC hit.
  */
@@ -23,7 +25,13 @@ import java.util.concurrent.atomic.AtomicReference
 object InternalAdaptersState {
     private val registered = AtomicBoolean(false)
     private val logListenerRegistered = AtomicBoolean(false)
-    private val accumulator = AtomicReference(Accumulator())
+
+    /** The running build's capture; null between builds. */
+    private val current = AtomicReference<Accumulator?>(null)
+
+    /** The settled build's consented rows, waiting for the collector. */
+    private val settled = AtomicReference<Accumulator?>(null)
+    private val settledThisBuild = AtomicBoolean(false)
     private val perFileHashes = AtomicBoolean(false)
     private val collectCacheOrigins = AtomicBoolean(false)
     private val collectDeprecations = AtomicBoolean(false)
@@ -80,7 +88,29 @@ object InternalAdaptersState {
         this.collectLogWarnings.set(collectLogWarnings)
         gradleVersion.set(gradle)
         if (root != null) projectRoot.set(root)
-        accumulator.get().edges = edges
+        // Already open when the listener saw this build start. The build that registers the listener
+        // is past that point, so it opens here.
+        current.updateAndGet { it ?: Accumulator() }?.edges = edges
+    }
+
+    /** The root build operation started: drop whatever is left of an earlier build and start clean. */
+    fun buildStarted() {
+        settledThisBuild.set(false)
+        current.set(Accumulator())
+    }
+
+    /**
+     * The root build operation finished. Without a [settleBuild] this build's finalizer did not run:
+     * it does not apply the plugin, uses another classloader's copy of it, or failed early. Nothing
+     * vouches for the toggles then, so capture turns off until a build enables it again.
+     */
+    fun buildFinished() {
+        current.set(null)
+        if (!settledThisBuild.get()) {
+            collectCacheOrigins.set(false)
+            collectDeprecations.set(false)
+            collectLogWarnings.set(false)
+        }
     }
 
     /**
@@ -89,18 +119,21 @@ object InternalAdaptersState {
      * configuration-cache entry. On a CC hit [configure] did not run, so what was captured up to now
      * followed the *previous* build's toggles.
      *
-     * Sets the daemon-static toggles first, then drops the streams this build did not enable, so the
-     * collector can only emit data this build consented to. On a CC miss both steps are no-ops, because
-     * [configure] already applied the same values.
+     * Closes capture and hands the collector a **copy** holding only the streams this build enabled. A
+     * listener callback still in flight writes to the original, which nothing reads any more, so it
+     * can reach neither this payload nor the next build's.
      */
     fun settleBuild(collectCacheOrigins: Boolean, collectDeprecations: Boolean, collectLogWarnings: Boolean) {
         this.collectCacheOrigins.set(collectCacheOrigins)
         this.collectDeprecations.set(collectDeprecations)
         this.collectLogWarnings.set(collectLogWarnings)
-        accumulator.get().retain(
-            cacheOrigins = collectCacheOrigins,
-            deprecations = collectDeprecations,
-            logWarnings = collectLogWarnings,
+        settledThisBuild.set(true)
+        settled.set(
+            current.getAndSet(null)?.consented(
+                cacheOrigins = collectCacheOrigins,
+                deprecations = collectDeprecations,
+                logWarnings = collectLogWarnings,
+            )
         )
     }
 
@@ -116,17 +149,23 @@ object InternalAdaptersState {
 
     fun gradleVersion(): String = gradleVersion.get()
 
-    /** The live accumulator the adapter writes into during this build. */
-    fun accumulator(): Accumulator = accumulator.get()
+    /**
+     * The accumulator of the running build, or null between builds. Listeners must read this **before**
+     * checking a toggle: a callback that outlives its build then holds that build's discarded
+     * accumulator instead of the next one's.
+     */
+    fun capturing(): Accumulator? = current.get()
 
-    /** Atomically returns this build's accumulator and installs a fresh one for the next build. */
-    fun takeAccumulator(): Accumulator = accumulator.getAndSet(Accumulator())
+    /** The settled build's rows, once; null when nothing was captured or [settleBuild] did not run. */
+    fun takeSettled(): Accumulator? = settled.getAndSet(null)
 
     /** Test-only: full reset of the daemon-static state. */
     fun resetForTest() {
         registered.set(false)
         logListenerRegistered.set(false)
-        accumulator.set(Accumulator())
+        current.set(null)
+        settled.set(null)
+        settledThisBuild.set(false)
         perFileHashes.set(false)
         collectCacheOrigins.set(false)
         collectDeprecations.set(false)
@@ -172,21 +211,25 @@ class Accumulator {
 
     fun addLogWarning(message: String) = addBounded(logWarnings, droppedLogWarnings, message)
 
-    /** Drops every stream whose flag is false; see [InternalAdaptersState.settleBuild]. */
-    fun retain(cacheOrigins: Boolean, deprecations: Boolean, logWarnings: Boolean) {
-        if (!cacheOrigins) {
-            byPath.clear()
-            taskPathOf.clear()
-            parentOf.clear()
-            edges = emptyMap()
-        }
-        if (!deprecations) {
-            this.deprecations.clear()
-            droppedDeprecations.set(0)
-        }
-        if (!logWarnings) {
-            this.logWarnings.clear()
-            droppedLogWarnings.set(0)
+    /**
+     * A copy with only the streams whose flag is true; see [InternalAdaptersState.settleBuild]. The
+     * op-correlation maps are left out because only the listener needs them.
+     */
+    fun consented(cacheOrigins: Boolean, deprecations: Boolean, logWarnings: Boolean): Accumulator {
+        val source = this
+        return Accumulator().apply {
+            if (cacheOrigins) {
+                byPath.putAll(source.byPath)
+                edges = source.edges
+            }
+            if (deprecations) {
+                this.deprecations.addAll(source.deprecations)
+                droppedDeprecations.set(source.droppedDeprecations.get())
+            }
+            if (logWarnings) {
+                this.logWarnings.addAll(source.logWarnings)
+                droppedLogWarnings.set(source.droppedLogWarnings.get())
+            }
         }
     }
 

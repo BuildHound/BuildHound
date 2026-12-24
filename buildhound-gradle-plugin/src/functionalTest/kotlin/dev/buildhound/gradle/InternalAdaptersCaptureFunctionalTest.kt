@@ -229,7 +229,62 @@ class InternalAdaptersCaptureFunctionalTest {
         // Nothing can re-arm the listener before this build's only task, so it may capture nothing.
         assertCacheHit(ccBuild("warn", CAPTURE_LOG_WARNINGS))
         assertCacheHit(ccBuild("warn", CAPTURE_LOG_WARNINGS))
-        assertTrue(block()?.logWarnings?.isNotEmpty() == true, "capture resumes on the following build")
+        assertTrue(
+            block()?.logWarnings.orEmpty().any { it.contains("custom build warning") },
+            "capture resumes on the following build: ${block()}",
+        )
+    }
+
+    @Test
+    fun `an opted-in build never emits what another build in the daemon logged (plan 075)`() {
+        setUp(internalAdapters = null)
+        // Logs once more after the finalizer, when the build's services are closed.
+        File(projectDir, "build.gradle.kts").appendText(
+            """
+
+            abstract class LateWarning : BuildService<BuildServiceParameters.None>, AutoCloseable {
+                override fun close() = Logging.getLogger("late").warn("warning at service close")
+            }
+            tasks.register("closeLate") {
+                val late = gradle.sharedServices.registerIfAbsent("late", LateWarning::class) {}
+                usesService(late)
+                doLast { late.get() }
+            }
+            """.trimIndent(),
+        )
+        val optedIn = arrayOf("closeLate", "warn", CAPTURE_LOG_WARNINGS)
+        ccBuild(*optedIn)
+        assertTrue(block()?.logWarnings.orEmpty().any { it.contains("custom build warning") }, "${block()}")
+
+        fun assertNothingForeign() {
+            val leaked = block()?.logWarnings.orEmpty().filter { "service close" in it || "another project" in it }
+            assertTrue(leaked.isEmpty(), "rows of another build: $leaked")
+        }
+        // Directly after it: a cache miss (which logs late again) and then a hit.
+        ccBuild("closeLate", "compileJava", CAPTURE_LOG_WARNINGS)
+        assertNothingForeign()
+        assertCacheHit(ccBuild(*optedIn))
+        assertNothingForeign()
+
+        // After a project without the plugin, in the same daemon.
+        val other = File(projectDir, "other").apply { mkdirs() }
+        File(other, "settings.gradle.kts").writeText("rootProject.name = \"other\"")
+        File(other, "build.gradle.kts").writeText(
+            """tasks.register("foreign") { doLast { logger.warn("warning from another project") } }""",
+        )
+        runnerIn(sharedTestKitDir, "foreign").withProjectDir(other).build()
+        assertCacheHit(ccBuild(*optedIn))
+        assertNothingForeign()
+    }
+
+    @Test
+    fun `a toggle wired to an absent provider counts as off and keeps the payload (plan 075)`() {
+        setUp(
+            internalAdapters =
+                """collectLogWarnings = providers.gradleProperty("not.set").map { it.toBoolean() }""",
+        )
+        ccBuild("warn")
+        assertTrue(block() == null, "the payload is written, without the extension")
     }
 
     @Test

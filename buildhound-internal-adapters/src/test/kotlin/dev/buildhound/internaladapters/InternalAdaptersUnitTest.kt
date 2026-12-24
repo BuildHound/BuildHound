@@ -146,13 +146,14 @@ class InternalAdaptersUnitTest {
 
     @Test
     fun `the collector maps accumulated transfer timings onto the task detail`() {
-        InternalAdaptersState.resetForTest()
-        InternalAdaptersState.accumulator().forPath(":app:compileJava").apply {
+        startCapture()
+        capturing().forPath(":app:compileJava").apply {
             remoteLoadHit = true
             addLoadMs(15)
             addTransferBytes(8192)
         }
         InternalAdaptersState.configure(perFile = false, gradle = "9.0.0", root = null, edges = emptyMap())
+        InternalAdaptersState.settleBuild(collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -167,15 +168,16 @@ class InternalAdaptersUnitTest {
 
     @Test
     fun `the collector assembles the extension from captured state and then clears it`() {
-        InternalAdaptersState.resetForTest()
-        InternalAdaptersState.accumulator().forPath(":app:compileJava").apply {
+        startCapture()
+        capturing().forPath(":app:compileJava").apply {
             cacheKeyRaw = byteArrayOf(1, 2, 3, 4)
             localLoadHit = true
             originExecutionTimeMs = 500
         }
-        InternalAdaptersState.accumulator().forPath(":app:test").apply { executed = true }
+        capturing().forPath(":app:test").apply { executed = true }
         InternalAdaptersState.setSalt(ByteArray(32) { 9 })
         InternalAdaptersState.configure(perFile = false, gradle = "8.14.3", root = null, edges = mapOf(":app:test" to listOf(":app:compileJava")))
+        InternalAdaptersState.settleBuild(collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -189,19 +191,18 @@ class InternalAdaptersUnitTest {
         assertEquals(500, payload.avoidedMs, "avoidedMs = origin execution time of the cache-hit task")
         assertEquals(mapOf(":app:test" to listOf(":app:compileJava")), payload.dependencyEdges)
 
-        // takeAccumulator installed a fresh accumulator: both per-task capture AND edges are cleared
-        // for the next build (edges are build-specific; salt persists per daemon).
-        assertTrue(InternalAdaptersState.accumulator().byPath.isEmpty())
-        assertTrue(InternalAdaptersState.accumulator().edges.isEmpty())
+        // Read once: neither per-task capture nor edges reach another build (salt persists per daemon).
+        assertNull(InternalAdaptersCollector().contribute(ctx))
     }
 
     @Test
     fun `a CC-hit build (tasks captured but no whenReady) emits empty edges so criticalPath degrades to null`() {
-        InternalAdaptersState.resetForTest()
+        startCapture()
         // Simulate a config-cache hit: the listener captured this build's tasks, but the whenReady
         // edge walk never ran (config skipped) — so the accumulator's edges stay empty.
-        InternalAdaptersState.accumulator().forPath(":app:compileJava").apply { executed = true }
+        capturing().forPath(":app:compileJava").apply { executed = true }
         InternalAdaptersState.setSalt(ByteArray(32) { 1 })
+        InternalAdaptersState.settleBuild(collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -230,11 +231,12 @@ class InternalAdaptersUnitTest {
 
     @Test
     fun `the collector scrubs and emits captured warnings`() {
-        InternalAdaptersState.resetForTest()
+        startCapture()
         val root = "/home/ci/agent/work/project"
-        InternalAdaptersState.accumulator().addDeprecation("The foo API is deprecated at $root/src/Build.kt token=abc123XYZ456")
-        InternalAdaptersState.accumulator().addLogWarning("something odd at /home/secret/creds.txt")
+        capturing().addDeprecation("The foo API is deprecated at $root/src/Build.kt token=abc123XYZ456")
+        capturing().addLogWarning("something odd at /home/secret/creds.txt")
         InternalAdaptersState.configure(perFile = false, gradle = "9.6.1", root = root, edges = emptyMap())
+        InternalAdaptersState.settleBuild(collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = true)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -246,9 +248,7 @@ class InternalAdaptersUnitTest {
         assertFalse(dep.contains("abc123XYZ456"), "secret-shaped token redacted: $dep")
         assertFalse(payload.logWarnings.single().contains("/home/secret"), "out-of-project path redacted")
 
-        // takeAccumulator cleared the warnings for the next build.
-        assertTrue(InternalAdaptersState.accumulator().deprecations.isEmpty())
-        assertTrue(InternalAdaptersState.accumulator().logWarnings.isEmpty())
+        assertNull(InternalAdaptersCollector().contribute(ctx), "read once")
     }
 
     @Test
@@ -259,13 +259,20 @@ class InternalAdaptersUnitTest {
             perFile = false, gradle = "9.6.1", root = "/proj", edges = emptyMap(),
             collectDeprecations = true, collectLogWarnings = true,
         )
-        // Build boundary: the collector reads-and-clears the accumulator each build.
-        InternalAdaptersState.takeAccumulator()
+        val settle = {
+            InternalAdaptersState.settleBuild(
+                collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = true,
+            )
+        }
+        settle()
+        InternalAdaptersState.buildFinished()
+        InternalAdaptersState.buildStarted()
         // CC-hit build: whenReady does NOT run (no configure()) — the daemon-static toggles persist,
         // so the listeners stay gated ON and capture continues (the perFileHashes precedent).
         assertTrue(InternalAdaptersState.collectDeprecations(), "deprecation toggle persists across the build boundary")
         assertTrue(InternalAdaptersState.collectLogWarnings(), "log-warning toggle persists across the build boundary")
-        InternalAdaptersState.accumulator().addLogWarning("captured on the CC-hit build")
+        capturing().addLogWarning("captured on the CC-hit build")
+        settle()
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
         val payload = BuildHoundJson.payload.decodeFromJsonElement(InternalAdaptersPayload.serializer(), json)
@@ -285,6 +292,13 @@ class InternalAdaptersUnitTest {
         assertEquals(5, acc.droppedLogWarnings.get(), "distinct warnings past the cap are dropped and counted")
     }
 
+    private fun startCapture() {
+        InternalAdaptersState.resetForTest()
+        InternalAdaptersState.buildStarted()
+    }
+
+    private fun capturing(): Accumulator = InternalAdaptersState.capturing() ?: error("capture is closed")
+
     private fun captureEveryStream() {
         InternalAdaptersState.resetForTest()
         InternalAdaptersState.configure(
@@ -296,7 +310,7 @@ class InternalAdaptersUnitTest {
             collectDeprecations = true,
             collectLogWarnings = true,
         )
-        with(InternalAdaptersState.accumulator()) {
+        with(capturing()) {
             forPath(":a").stored = true
             for (i in 1..Caps.MAX_WARNINGS + 2) addDeprecation("d$i")
             for (i in 1..Caps.MAX_WARNINGS + 3) addLogWarning("w$i")
@@ -343,6 +357,50 @@ class InternalAdaptersUnitTest {
         assertEquals(mapOf(":a" to listOf(":b")), originsOnly.dependencyEdges)
         assertTrue(originsOnly.deprecations.isEmpty() && originsOnly.logWarnings.isEmpty())
         assertEquals(0, originsOnly.droppedWarnings)
+    }
+
+    private fun settle(on: Boolean) = InternalAdaptersState.settleBuild(
+        collectCacheOrigins = on, collectDeprecations = on, collectLogWarnings = on,
+    )
+
+    @Test
+    fun `a callback still in flight when the build settles reaches no payload`() {
+        for (consent in listOf(false, true)) {
+            captureEveryStream()
+            val inFlight = capturing() // read by the listener before it checked its toggle
+            settle(on = consent)
+            inFlight.addDeprecation("late")
+            inFlight.forPath(":late").executed = true
+            val payload = contributed()
+            assertEquals(consent, payload != null)
+            assertTrue(payload?.deprecations.orEmpty().none { it == "late" })
+            assertTrue(payload?.tasks.orEmpty().none { it.path == ":late" })
+
+            InternalAdaptersState.buildStarted()
+            settle(on = true)
+            assertNull(contributed(), "nor the next build's")
+        }
+    }
+
+    @Test
+    fun `nothing is captured between builds and an unsettled build turns capture off`() {
+        captureEveryStream()
+        settle(on = true)
+        assertNull(InternalAdaptersState.capturing(), "closed once settled")
+        InternalAdaptersState.buildFinished()
+        assertTrue(InternalAdaptersState.collectLogWarnings(), "a settled build keeps its toggles for a CC hit")
+
+        InternalAdaptersState.buildStarted() // a build whose finalizer never runs, such as one without the plugin
+        capturing().addLogWarning("someone else's warning")
+        InternalAdaptersState.buildFinished()
+        assertNull(InternalAdaptersState.capturing())
+        assertFalse(InternalAdaptersState.collectLogWarnings())
+        assertFalse(InternalAdaptersState.collectDeprecations())
+        assertFalse(InternalAdaptersState.collectCacheOrigins())
+
+        InternalAdaptersState.buildStarted()
+        settle(on = true)
+        assertNull(contributed(), "its rows are gone")
     }
 
     @Test
