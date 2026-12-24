@@ -17,6 +17,8 @@ class ProcessProbeCollectorTest {
         private val jpsResult: BoundedExec.Result = ok(
             "1 org.gradle.launcher.daemon.bootstrap.GradleDaemon\n2 org.jetbrains.kotlin.daemon.KotlinCompileDaemon\n",
         ),
+        private val jinfoResult: BoundedExec.Result =
+            ok("-XX:MaxHeapSize=4294967296 -XX:+UseG1GC -XX:-UseCompactObjectHeaders"),
     ) : ProcessTools {
         val calls = mutableListOf<String>()
 
@@ -25,21 +27,34 @@ class ProcessProbeCollectorTest {
         override fun jstatCapacity(pid: Long): BoundedExec.Result { calls.add("jstatCapacity($pid)"); return ok(CAP_ROW) }
         override fun jinfoFlags(pid: Long): BoundedExec.Result {
             calls.add("jinfoFlags($pid)")
-            return ok("-XX:MaxHeapSize=4294967296 -XX:+UseG1GC -XX:-UseCompactObjectHeaders")
+            return jinfoResult
         }
-        // One merged `ps` since plan 104: rss KB, etime, cumulative CPU time.
-        override fun psSnapshot(pid: Long): BoundedExec.Result {
-            calls.add("psSnapshot($pid)")
-            return ok(" 1048576 01:00 00:02:30\n")
+        // One `ps` for every pid (plan 118): pid, rss KB, etime, cumulative CPU time.
+        override fun psSnapshots(pids: List<Long>): BoundedExec.Result {
+            calls.add("psSnapshots($pids)")
+            return ok(pids.joinToString("") { "    $it 1048576 01:00 00:02:30\n" })
         }
     }
+
+    private val ownFlags = JvmFlags(configuredXmxMb = 512, gcCollector = GcCollector.PARALLEL, compactObjectHeaders = null)
+
+    /** Without [perfData] this is the tool fallback; [ownPid] matches none of the fake pids by default. */
+    private fun collector(
+        tools: ProcessTools,
+        perfData: List<ProbedJvm>? = null,
+        cache: JvmFlagCache = JvmFlagCache(),
+        ownPid: Long = 99,
+    ) = ProcessProbeCollector(tools, { perfData }, cache, ownPid) { ownFlags }
+
+    private fun jvm(pid: Long, startedAt: Long? = pid * 100) =
+        ProbedJvm(pid, ProcessRole.GRADLE_DAEMON, mapOf("NGCMX" to 1024.0, "OGCMX" to 1024.0), startedAt)
 
     @Test
     fun `a timeout short-circuits the rest of the PID and every further PID`() {
         val tools = FakeTools(jstatGcFn = { BoundedExec.Result.TimedOut })
         var timedOutTool: String? = null
 
-        val result = ProcessProbeCollector.collect(tools, onTimeout = { timedOutTool = it })
+        val result = collector(tools).collect(onTimeout = { timedOutTool = it })
 
         // Only jps + the first PID's jstatGc ran — no jstatCapacity/jinfo/ps for PID 1, no PID 2 at all.
         assertEquals(listOf("jps", "jstatGc(1)"), tools.calls)
@@ -53,13 +68,11 @@ class ProcessProbeCollectorTest {
     @Test
     fun `a full pass probes every field for every PID`() {
         val tools = FakeTools()
-        val result = ProcessProbeCollector.collect(tools)
+        val result = collector(tools).collect()
 
         assertEquals(2, result.size)
-        // jps + 4 execs per PID. Plan 065's collector/headers/pid ride existing execs, adding none;
-        // plan 104 *removed* one (the two `ps` calls merged) while adding cpuTimeMs — pinned here so
-        // a future field can't silently reintroduce a per-PID subprocess.
-        assertEquals(1 + 2 * 4, tools.calls.size)
+        // jps + jstat twice and jinfo per PID + one `ps`; pinned so a new field can't add an exec.
+        assertEquals(1 + 2 * 3 + 1, tools.calls.size)
         val daemon = result.first { it.role == ProcessRole.GRADLE_DAEMON }
         assertEquals(4096, daemon.configuredXmxMb)
         assertNotNull(daemon.heapUsedMb)
@@ -78,7 +91,7 @@ class ProcessProbeCollectorTest {
         val tools = FakeTools(jpsResult = BoundedExec.Result.Failed("IOException"))
         var failure: String? = null
 
-        val result = ProcessProbeCollector.collect(tools, onFailure = { failure = it })
+        val result = collector(tools).collect(onFailure = { failure = it })
 
         assertTrue(result.isEmpty())
         assertEquals(listOf("jps"), tools.calls)
@@ -89,12 +102,64 @@ class ProcessProbeCollectorTest {
     fun `a non-zero exit on one field drops only that field, not the process`() {
         // jstat -gc fails (non-zero), but capacity/jinfo/ps still run: heap-used null, Xmx present.
         val tools = FakeTools(jstatGcFn = { BoundedExec.Result.NonZeroExit })
-        val result = ProcessProbeCollector.collect(tools)
+        val result = collector(tools).collect()
 
         assertEquals(2, result.size)
         val daemon = result.first { it.role == ProcessRole.GRADLE_DAEMON }
         assertNull(daemon.heapUsedMb) // dropped
         assertEquals(4096, daemon.configuredXmxMb) // still collected
+    }
+
+    @Test
+    fun `with perf data, a build starts jinfo once per other JVM and then only ps`() {
+        val tools = FakeTools()
+        val cache = JvmFlagCache()
+        val jvms = listOf(jvm(1), jvm(2))
+
+        val first = collector(tools, jvms, cache, ownPid = 1).collect()
+        assertEquals(listOf("jinfoFlags(2)", "psSnapshots([1, 2])"), tools.calls)
+        assertEquals(listOf<Long?>(512, 4096), first.map { it.configuredXmxMb }, "own flags come from the bean")
+        assertEquals(listOf<Long?>(2, 2), first.map { it.heapMaxMb })
+        assertEquals(listOf<Long?>(1024, 1024), first.map { it.rssMb })
+
+        tools.calls.clear()
+        assertEquals(first, collector(tools, jvms, cache, ownPid = 1).collect())
+        assertEquals(listOf("psSnapshots([1, 2])"), tools.calls)
+    }
+
+    @Test
+    fun `a reused pid, or a JVM seen again after it was forgotten, reads its flags again`() {
+        val tools = FakeTools()
+        val cache = JvmFlagCache()
+        collector(tools, listOf(jvm(1, startedAt = 100)), cache).collect()
+        collector(tools, listOf(jvm(1, startedAt = 200)), cache).collect()
+        collector(tools, listOf(jvm(1, startedAt = 100)), cache).collect()
+        assertEquals(3, tools.calls.count { it == "jinfoFlags(1)" })
+    }
+
+    @Test
+    fun `a failed jinfo is retried on the next build`() {
+        val cache = JvmFlagCache()
+        val failing = FakeTools(jinfoResult = BoundedExec.Result.NonZeroExit)
+        assertNull(collector(failing, listOf(jvm(1)), cache).collect().single().configuredXmxMb)
+        assertEquals(4096, collector(FakeTools(), listOf(jvm(1)), cache).collect().single().configuredXmxMb)
+    }
+
+    @Test
+    fun `a jinfo timeout skips every later exec but keeps the statistics already read`() {
+        val tools = FakeTools(jinfoResult = BoundedExec.Result.TimedOut)
+        val result = collector(tools, listOf(jvm(1), jvm(2))).collect()
+
+        assertEquals(listOf("jinfoFlags(1)"), tools.calls)
+        assertEquals(listOf<Long?>(2, 2), result.map { it.heapMaxMb })
+        assertTrue(result.all { it.rssMb == null && it.configuredXmxMb == null })
+    }
+
+    @Test
+    fun `no JVM to probe starts nothing`() {
+        val tools = FakeTools()
+        assertTrue(collector(tools, emptyList()).collect().isEmpty())
+        assertTrue(tools.calls.isEmpty())
     }
 
     private companion object {

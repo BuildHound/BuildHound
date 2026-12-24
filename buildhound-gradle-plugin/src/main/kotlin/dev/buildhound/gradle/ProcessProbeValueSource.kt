@@ -30,10 +30,11 @@ data class CollectedProcess(
 ) : Serializable
 
 /**
- * End-of-build JVM process probe (plan 029, spec §3.6). Runs `jps`/`jstat`/`jinfo`/`ps` at
- * execution time (same CC rationale as [VcsValueSource]/[EnvironmentValueSource]: obtained only
- * through FlowAction parameters, re-executes on CC reuse). Touches no `Project`/`Gradle` type, so
- * it is inherently isolated-projects-safe.
+ * End-of-build JVM process probe (plan 029, spec §3.6). Reads JVM perf data in-process and runs
+ * `ps`, plus `jinfo` once per JVM (plan 118); falls back to `jps`/`jstat`. All at execution time
+ * (same CC rationale as [VcsValueSource]/[EnvironmentValueSource]: obtained only through FlowAction
+ * parameters, re-executes on CC reuse). Touches no `Project`/`Gradle` type, so it is inherently
+ * isolated-projects-safe.
  *
  * Never fails and never hangs: each JDK-tool exec is bounded ([ProcessMetrics]); one failed probe
  * drops one field (not the process), and the whole obtain is wrapped so any exception — no `jps` on
@@ -72,8 +73,9 @@ abstract class ProcessProbeValueSource :
         val timeout = parameters.timeoutMillis.getOrElse(GitExec.DEFAULT_TIMEOUT_MS)
         val metrics = ProcessMetrics(timeout, jps = parameters.jpsExecutable.getOrElse("jps"))
         return runCatching {
-            ProcessProbeCollector.collect(
-                metrics,
+            // The fake-`jps` seam exists to exercise the tool path, so it switches perf data off.
+            val perfData = if (parameters.jpsExecutable.isPresent) null else PerfDataJvms()
+            ProcessProbeCollector(metrics, { perfData?.list() }, JvmFlagCache.daemon).collect(
                 onTimeout = { tool ->
                     logger.warn(
                         "[buildhound] {} timed out after {} ms; process probe truncated (build unaffected)",
