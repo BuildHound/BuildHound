@@ -70,6 +70,8 @@ Open — plugin, commons, server:
 - [112](112-simplify-ci-and-build.md) — simplify the CI setup, the Gradle build and duplicated
   code. Open until its PR's CI matrix has passed and the next label-qualified merge has gone
   through the shortened promotion gate.
+- [113](113-kotlin-2-5.md) — build with Kotlin 2.5.0 while keeping the Gradle 8.14 floor. Open until its
+  PR's CI matrix, including the floor job, has passed.
 
 Open — site and Dokploy delivery (081–087, 096; each predates the CI-recovery track below, which
 corrected parts of them):
