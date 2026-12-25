@@ -4,6 +4,9 @@ import dev.buildhound.commons.payload.BuildHoundJson
 import dev.buildhound.commons.payload.BuildMode
 import dev.buildhound.commons.payload.ExtensionContributionContext
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,6 +16,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonElement
+import org.gradle.api.logging.LogLevel
+import org.gradle.internal.logging.events.LogEvent
 
 /** Gradle-free logic of the internal-adapters module (plan 038): classifier, gate, caps, salt, model. */
 class InternalAdaptersUnitTest {
@@ -380,6 +385,31 @@ class InternalAdaptersUnitTest {
             settle(on = true)
             assertNull(contributed(), "nor the next build's")
         }
+    }
+
+    /** The real listener, paused after its toggle check: it must already hold the accumulator it writes to. */
+    @Test
+    fun `a paused log listener does not write into the next build`() {
+        captureEveryStream()
+        val checked = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val event = object : LogEvent(0, "test", LogLevel.WARN, "late", null, null) {
+            override fun getMessage(): String {
+                checked.countDown()
+                resume.await()
+                return "late"
+            }
+        }
+        val callback = thread { WarningLogListener().onOutput(event) }
+        assertTrue(checked.await(10, TimeUnit.SECONDS), "the listener passed its toggle check")
+        settle(on = false)
+        InternalAdaptersState.buildFinished()
+        InternalAdaptersState.buildStarted()
+        resume.countDown()
+        callback.join(10_000)
+
+        settle(on = true)
+        assertNull(contributed())
     }
 
     @Test

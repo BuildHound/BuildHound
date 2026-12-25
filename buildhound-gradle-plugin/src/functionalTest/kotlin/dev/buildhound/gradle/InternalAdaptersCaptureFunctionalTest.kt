@@ -35,7 +35,7 @@ class InternalAdaptersCaptureFunctionalTest {
             .withPluginClasspath()
             .withArguments(*args)
     // No freshDaemon(): a warm daemon is safe for most cases because the wiring resets the daemon-static
-    // toggles on every CC-miss build and the collector reads-and-clears the accumulator each build.
+    // toggles on every CC-miss build and capture is bounded to one build (plan 075).
 
     /**
      * A runner pinned to [dir] so the builds of one test share a daemon. Each test's first build is a
@@ -278,13 +278,16 @@ class InternalAdaptersCaptureFunctionalTest {
     }
 
     @Test
-    fun `a toggle wired to an absent provider counts as off and keeps the payload (plan 075)`() {
+    fun `a toggle wired to an absent or throwing provider counts as off and keeps the payload (plan 075)`() {
         setUp(
             internalAdapters =
-                """collectLogWarnings = providers.gradleProperty("not.set").map { it.toBoolean() }""",
+                """collectLogWarnings = providers.gradleProperty("flag").map { it.toBooleanStrict() }""",
         )
-        ccBuild("warn")
-        assertTrue(block() == null, "the payload is written, without the extension")
+        for (args in listOf(arrayOf("warn"), arrayOf("warn", "-Pflag=yes"))) {
+            File(projectDir, "build/buildhound").deleteRecursively()
+            ccBuild(*args)
+            assertTrue(block() == null, "the payload is written, without the extension")
+        }
     }
 
     @Test

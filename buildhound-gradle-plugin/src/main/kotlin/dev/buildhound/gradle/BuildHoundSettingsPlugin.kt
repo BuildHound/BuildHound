@@ -341,18 +341,8 @@ constructor(
             // hit whenReady is skipped and capture rides the daemon-static listener from the first
             // miss.
             //
-            // The master switch gates every toggle: with telemetry off (enabled=false or
-            // mode=DISABLED)
-            // the finalizer short-circuits before the read-and-clear collector runs, so a capturing
-            // build
-            // here would leave stale rows in the daemon-static accumulator that a later on-build
-            // would
-            // emit. Forcing the toggles false when off means the wiring still calls configure()
-            // (resetting
-            // the daemon-static toggles, so a lingering listener from an earlier on-build gates to
-            // no-op)
-            // but registers nothing and captures nothing — parity with the other master-gated
-            // collectors.
+            // The master switch gates every toggle, like the other collectors. Passing all-off still runs
+            // configure(), which resets toggles left on by an earlier build in this daemon.
             val telemetryOn =
                 extension.enabled.get() && extension.mode.get() != TelemetryMode.DISABLED
             runCatching {
@@ -659,11 +649,14 @@ constructor(
             // Same effective toggles as the `whenReady` wiring above; see the parameters' KDoc.
             val adapterToggle = { toggle: Provider<Boolean> ->
                 settings.providers.provider {
-                    extension.enabled.get() &&
-                        extension.mode.get() != TelemetryMode.DISABLED &&
-                        // A toggle wired to an absent provider means off. A throw here would
-                        // surface in the finalizer and cost the whole payload.
-                        toggle.getOrElse(false)
+                    // A toggle wired to a provider that is absent or throws means off. Gradle
+                    // evaluates this when it stores the CC entry, where a throw fails the build.
+                    runCatching {
+                        extension.enabled.get() &&
+                            extension.mode.get() != TelemetryMode.DISABLED &&
+                            toggle.getOrElse(false)
+                    }
+                        .getOrDefault(false)
                 }
             }
             spec.parameters.collectCacheOrigins.set(

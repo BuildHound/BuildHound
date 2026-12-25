@@ -18,8 +18,9 @@ import java.util.concurrent.atomic.AtomicReference
  * opens at Gradle's root "Run build" operation ([buildStarted]) and closes when core's Flow finalizer
  * settles the build ([settleBuild]), or at the end of the root operation if it never did ([buildFinished]).
  * While closed, [capturing] is null and the listeners drop what they see.
- * The stable-per-daemon facts (salt, gradle version, per-file opt-in, dependency edges) persist across
- * CC hits deliberately — they don't change on a CC hit.
+ *
+ * The salt, Gradle version, project root and per-file opt-in are daemon-static and persist into a CC hit.
+ * The dependency edges belong to one build, so a CC hit has none.
  */
 @Suppress("TooManyFunctions") // Cohesive daemon-state facade; splitting it would fragment invariants.
 object InternalAdaptersState {
@@ -106,6 +107,7 @@ object InternalAdaptersState {
      */
     fun buildFinished() {
         current.set(null)
+        settled.set(null) // still here only if the finalizer failed before the collector ran
         if (!settledThisBuild.get()) {
             collectCacheOrigins.set(false)
             collectDeprecations.set(false)
@@ -119,9 +121,9 @@ object InternalAdaptersState {
      * configuration-cache entry. On a CC hit [configure] did not run, so what was captured up to now
      * followed the *previous* build's toggles.
      *
-     * Closes capture and hands the collector a **copy** holding only the streams this build enabled. A
-     * listener callback still in flight writes to the original, which nothing reads any more, so it
-     * can reach neither this payload nor the next build's.
+     * Closes capture and hands the collector a new accumulator holding only the streams this build
+     * enabled. A listener callback still in flight can finish updating a task row this build already
+     * has; it cannot add a row, reach a stream this build did not enable, or reach the next build.
      */
     fun settleBuild(collectCacheOrigins: Boolean, collectDeprecations: Boolean, collectLogWarnings: Boolean) {
         this.collectCacheOrigins.set(collectCacheOrigins)
@@ -212,8 +214,9 @@ class Accumulator {
     fun addLogWarning(message: String) = addBounded(logWarnings, droppedLogWarnings, message)
 
     /**
-     * A copy with only the streams whose flag is true; see [InternalAdaptersState.settleBuild]. The
-     * op-correlation maps are left out because only the listener needs them.
+     * A new accumulator with only the streams whose flag is true; the per-task rows themselves are
+     * shared. See [InternalAdaptersState.settleBuild]. The op-correlation maps are left out because
+     * only the listener needs them.
      */
     fun consented(cacheOrigins: Boolean, deprecations: Boolean, logWarnings: Boolean): Accumulator {
         val source = this

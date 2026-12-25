@@ -96,6 +96,7 @@ class PerfDataJvmsTest {
         assertNull(HsPerfData.parse(valid.copyOf().also { it[7] = 0 }), "JVM still starting")
         assertNull(HsPerfData.parse(valid.copyOf().also { it.fill(0, 32, 36) }), "zero-length entry would never advance")
         assertNull(HsPerfData.parse(valid.copyOf().also { it.fill(-1, 28, 31) }), "entry count past the end")
+        assertNull(HsPerfData.parse(valid.copyOf().also { it.fill(0, 28, 32) }), "no entries")
         val endsInUnknown = daemonFile("sun.example.other" to "text")
         assertNotNull(HsPerfData.parse(endsInUnknown))
         assertNull(HsPerfData.parse(endsInUnknown.copyOf(endsInUnknown.size - 1)), "truncated unknown entry")
@@ -104,7 +105,7 @@ class PerfDataJvmsTest {
     /** An offset outside its entry lets many entries share one long string, which made parsing quadratic. */
     @Test
     fun `rejects offsets that leave their entry`() {
-        val valid = daemonFile()
+        val valid = perfData("sun.rt.javaCommand" to "GradleDaemon", "sun.example.other" to 1L)
         val secondEntry = 32 + ByteBuffer.wrap(valid).order(ByteOrder.LITTLE_ENDIAN).getInt(32)
         for (field in listOf(4, 16)) { // name and data offsets
             for (bad in listOf(32 - secondEntry, 0, 19, 1 shl 20, Int.MAX_VALUE, Int.MIN_VALUE)) {
@@ -176,6 +177,7 @@ class PerfDataJvmsTest {
             assertNull(jvms().list(), writable)
         }
         Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+        assertNull(PerfDataJvms(dir, ownPid = 1, user = "someone-else") { 1_000 }.list(), "another owner")
     }
 
     @Test

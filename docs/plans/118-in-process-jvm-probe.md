@@ -52,7 +52,10 @@ In a warm daemon the probe therefore costs one `ps`.
 ## 5. Risks
 
 - **The file layout is a HotSpot detail**, not a specification. It has been version 2.0 since JDK 1.5,
-  and any mismatch falls back to the tools.
+  and if the daemon cannot read its own file, everything falls back to the tools.
+- **Pid reuse:** a file counts as stale when its pid's process started more than 60 s after the VM in the
+  file; the margin absorbs clock adjustments. A pid reused within that minute is not noticed, and a clock
+  step of over a minute forward can leave out another JVM, never the daemon itself.
 - **Other users' JVMs:** root's `jps` lists every user's JVMs; this lists only the current user's.
 - **Privacy:** no new field. The file also holds JVM arguments and system properties. They are read
   into memory with the rest of the file, but never decoded, kept or logged.

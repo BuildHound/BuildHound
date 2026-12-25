@@ -23,6 +23,7 @@ internal data class ProbedJvm(
 internal class PerfDataJvms(
     private val directory: Path = defaultDirectory(),
     private val ownPid: Long = ProcessHandle.current().pid(),
+    private val user: String = System.getProperty("user.name"),
     private val processStartMillis: (Long) -> Long? = ::startOfLiveProcess,
 ) {
     /**
@@ -64,7 +65,7 @@ internal class PerfDataJvms(
             directory, PosixFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS,
         ) ?: return true
         val attributes = view.readAttributes()
-        return attributes.owner().name == System.getProperty("user.name") &&
+        return attributes.owner().name == user &&
             attributes.permissions().none {
                 it == PosixFilePermission.GROUP_WRITE || it == PosixFilePermission.OTHERS_WRITE
             }
@@ -73,7 +74,10 @@ internal class PerfDataJvms(
     companion object {
         private const val BYTES_PER_KB = 1024.0
 
-        /** The OS derives a process's start from boot time, which moves when the clock is adjusted. */
+        /**
+         * The OS derives a process's start from boot time, which moves when the clock is adjusted. A pid reused
+         * within this window is not noticed.
+         */
         private const val CLOCK_TOLERANCE_MS = 60_000L
 
         /** On Linux HotSpot always uses `/tmp`, whatever `java.io.tmpdir` says. */
