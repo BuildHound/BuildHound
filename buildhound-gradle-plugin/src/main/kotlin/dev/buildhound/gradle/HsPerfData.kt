@@ -40,11 +40,12 @@ internal object HsPerfData {
             if (buffer.get(BYTE_ORDER_OFFSET) == 0.toByte()) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
         )
         val used = buffer.getInt(USED_OFFSET)
+        val entries = buffer.getInt(ENTRY_COUNT_OFFSET)
         var offset = buffer.getInt(ENTRY_OFFSET_OFFSET)
-        require(used <= bytes.size && offset >= PROLOGUE_BYTES)
+        require(used <= bytes.size && offset >= PROLOGUE_BYTES && entries > 0)
         val longs = HashMap<String, Long>()
         var role: ProcessRole? = null
-        repeat(buffer.getInt(ENTRY_COUNT_OFFSET)) {
+        repeat(entries) {
             val entry = Entry(buffer, offset, used)
             val name = entry.text(ENTRY_NAME)
             when {
@@ -64,6 +65,7 @@ internal object HsPerfData {
         init {
             // Subtracting, so a huge length cannot overflow past the check.
             require(length >= ENTRY_HEADER_BYTES && length <= used - start)
+            relative(ENTRY_DATA, 1) // checked for counters that are not kept, too
         }
 
         val isLong: Boolean

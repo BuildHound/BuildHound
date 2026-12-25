@@ -79,8 +79,8 @@ configuration-cache entry, so on a hit it receives the toggles of the build that
    the accumulator *before* the toggle, so a late callback holds the discarded one. A root operation that
    ends without settling (no plugin, another classloader's copy of it, or an early failure) turns the
    toggles off. The WARN-log catcher now also needs the build-operation listener.
-5. A toggle wired to an absent provider counts as off. The first version let it throw, which failed the
-   build when Gradle stored the configuration-cache entry.
+5. A toggle wired to a provider that is absent or throws counts as off. The first version let it throw,
+   which failed the build when Gradle stored the configuration-cache entry.
 
 `settleBuild` touches only module state, so no internal Gradle type is linked for an all-off build.
 

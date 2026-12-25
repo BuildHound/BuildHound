@@ -158,8 +158,8 @@ over an override, which wins over the built-in default (plan 027).
 > [architecture §7](docs/architecture.md#7-decision-log) (plan 074) for why this is quarantined in its
 > own module rather than living in core. Each payload contains only what that build enabled and captured
 > itself, even when a configuration-cache hit reuses a daemon in which an earlier build opted in. A
-> toggle that was off in the daemon's previous build may capture nothing on a configuration-cache hit;
-> capture resumes with the next build that enables it (plan 075).
+> configuration-cache hit captures nothing in a daemon where no cache miss has registered the listeners
+> yet, or right after a build that had the toggle off or did not apply this plugin (plan 075).
 
 > **Disabling JUnit XML reports (`reports.junitXml.required = false`).** Gradle's own performance
 > guide suggests turning this off "if you use a Build Scan" — but BuildHound's test collection (the
