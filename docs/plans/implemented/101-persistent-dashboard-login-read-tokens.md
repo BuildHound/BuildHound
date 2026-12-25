@@ -1,6 +1,6 @@
 # 101 — Persistent dashboard login via scoped read tokens
 
-**Status: open.**
+**Status: implemented; closed 2026-12-25.**
 
 ## Source
 
@@ -78,3 +78,14 @@ Green build; new server tests pass; manual check: read token survives browser re
 `all` token stays session-only with hint, Forget button and 401 wipe work; §3.1 reviews
 (kotlin-gradle-reviewer + frontend-reviewer on dashboard.js) and mandatory §3.2
 security & privacy review complete, findings fixed or accepted in the PR.
+
+## Closing evidence (2026-12-25)
+
+Checked on a throwaway `deploy/compose.yaml` stack with headless Chromium, restarting the browser on the
+same profile:
+
+- A read token was still in use after the restart.
+- The `all` token stayed in session storage with the hint shown, and was gone after the restart.
+- Forget cleared the token. Revoking the token cleared it on the next 401. The token bar returned both times.
+
+Build and reviews: PR #99, whose three clean-context reviews had all findings fixed.

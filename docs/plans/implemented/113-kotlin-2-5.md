@@ -1,6 +1,6 @@
 # 113 — Build with Kotlin 2.5.0, keep the Gradle 8.14 floor
 
-**Status: open.**
+**Status: implemented; closed 2026-12-25.**
 
 ## Source
 
@@ -51,3 +51,9 @@ stdlib 2.5; the floor job runs the plugin itself on Gradle's embedded one).
 ## Exit criteria
 
 All three checks pass, both §3 reviews are done, and the architecture document is updated.
+
+## Closing evidence (2026-12-25)
+
+PR #163's CI matrix passed, the Gradle 8.14 floor job included. Its one red check, CodeQL's
+`Analyze (java-kotlin)`, was accepted by the owner until GitHub supports Kotlin 2.5. Both reviews are
+recorded in the PR, and architecture §2 rule 10 describes the new guard.

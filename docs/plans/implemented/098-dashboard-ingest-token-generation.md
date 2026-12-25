@@ -129,3 +129,17 @@ a fresh TimescaleDB via compose; dashboard generates a working ingest token end-
 unactivated tokens vanish after the deadline (sweep) and are rejected even without the
 sweep (auth predicate); both §3 reviews (kotlin-gradle + security/privacy) passed with
 findings fixed or accepted.
+
+## Closing evidence (2026-12-25)
+
+Checked on a throwaway `deploy/compose.yaml` stack with an empty TimescaleDB volume, using headless
+Chromium against the real dashboard:
+
+- All 16 migrations applied, V16 (`token activation`) included.
+- A token generated on `#/admin` had scope `ingest`, no activation and a six-hour deadline. It then
+  ingested a build (202) and was marked activated; past its deadline it still worked.
+- An unactivated token past its deadline was rejected (401) while its row still existed, and the sweep
+  then deleted that row and kept the activated one.
+- The plaintext tokens appeared in neither browser storage nor the URL.
+
+Server tests are part of the green build; the reviews are recorded above. PR #84.
