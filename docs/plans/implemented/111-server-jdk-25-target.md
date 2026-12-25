@@ -1,6 +1,6 @@
 # 111 — Server module targets JDK 25 LTS (plugin stays 21)
 
-**Status: open.**
+**Status: implemented; closed 2026-12-25.**
 
 ## Source
 
@@ -150,3 +150,10 @@ resource-route smoke; `docs/architecture.md` module table and decision log updat
 convention reworded; §3.1 reviews (`kotlin-gradle-reviewer` + `infra-reviewer`) and the mandatory
 §3.2 security & privacy review plus `security-reviewer-infra` complete, findings fixed or accepted
 in the PR.
+
+## Closing evidence (2026-12-25)
+
+PR #141 records the class-file majors (69 server, 65 elsewhere), the `--no-cache` image build, the
+in-container healthcheck, and all four reviews. Its CI passed except `Analyze (java-kotlin)`, the CodeQL
+gap for Kotlin 2.5 that the owner accepted on PR #163. An image built from current `main`'s server code
+served `/health` and the resource routes on 2026-12-25.

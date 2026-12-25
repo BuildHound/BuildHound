@@ -43,13 +43,6 @@ Open — plugin, commons, server:
   and publish digests matching) are unrecorded, and no release tag exists. Its
   dependency-verification scope was dropped repo-wide (2026-07-21 architecture decision log; see
   the plan's own status update) — the rest of the plan's scope is unaffected.
-- [098](098-dashboard-ingest-token-generation.md) — dashboard ingest-token minting with a 6-hour
-  activation window. Code, tests and migration V16 are in; criterion 2 ("migration applies on a
-  fresh TimescaleDB via compose") is recorded nowhere, and the integration test runs plain
-  Postgres by its own docstring.
-- [101](101-persistent-dashboard-login-read-tokens.md) — persistent dashboard login via scoped
-  read tokens. Self-declares `Status: open`; the manual browser verification of the persistence
-  behaviours (survival across restart, all-scope session-only, Forget, 401 wipe) is unrecorded.
 - [104](104-machine-specs-and-resource-usage.md) — machine specs and resource usage in the
   report. Exit criterion 5 is recorded **failed** by the plan itself: the reference-runner
   overhead run measured a finalizer Δ of 591.5 ms against a 150 ms cap, and the job is now parked
@@ -67,13 +60,9 @@ Open — plugin, commons, server:
   publish. Criterion 6 is a §3 review round covering the plugin change, which the earlier 109 rounds
   do not.
 
-- [111](111-server-jdk-25-target.md) — the server targets Java 25 LTS, everything else stays on 21.
-  Open until its PR has passed CI and review.
 - [112](112-simplify-ci-and-build.md) — simplify the CI setup, the Gradle build and duplicated
   code. Open until its PR's CI matrix has passed and the next label-qualified merge has gone
   through the shortened promotion gate.
-- [113](113-kotlin-2-5.md) — build with Kotlin 2.5.0 while keeping the Gradle 8.14 floor. Open until its
-  PR's CI matrix, including the floor job, has passed.
 - [114](114-ci-and-local-build-performance.md) — optimize CI pipeline and local build performance
   (mocked retry sleeps, warm GUH / selective TestKit daemon reuse, concurrency safeguards +
   `maxParallelForks`, JDK 21 pre-install, 8-vCPU floor runner). Open until local + CI validation pass.
