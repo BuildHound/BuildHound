@@ -73,6 +73,8 @@ Open — plugin, commons, server:
 - [118](118-in-process-jvm-probe.md) — read the process probe's JVM statistics in-process instead of
   starting `jps`/`jstat`/`jinfo` per JVM. Open until its reviews pass; the reference-runner measurement
   stays on 104.
+- [119](119-adapters-per-project-root.md) — hash and scrub internal-adapters data with the finishing
+  build's own salt and project root instead of the daemon's first. Open until its reviews pass.
 
 Open — site and Dokploy delivery (081–087, 096; each predates the CI-recovery track below, which
 corrected parts of them):
