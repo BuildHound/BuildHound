@@ -219,3 +219,63 @@ misleading — it will be retried. Retained skips say so; deleted skips keep the
 - **PR scope.** Plan 109's PR now mixes a CI-pipeline repair with a plugin behaviour change (§1). If
   that proves hard to review as one unit, the split is mechanical — these commits touch no file that
   109 touches.
+
+## 8. Review round for criterion 6 (2026-12-26)
+
+Two clean-context reviews of the merged change (code and architecture: GPT-6.3 Astra; security and
+privacy: Opus 5.6) found that the design above does not hold in the cases below. Each was confirmed in
+the code before it was accepted.
+
+### 8.1 What was wrong
+
+1. **A later opt-in can publish an earlier build.** §4.2 says the order "crash without consent, opt in,
+   configure a server" behaves the same before and after this plan. That is only true if no build
+   finalizes between the last two steps. If one does, consent is present and the server is the sole
+   blocker, so the marker is kept, where the old code deleted it.
+2. **Marker and mirror contents are trusted.** The build id inside a marker is used as a file name
+   without a check, so `"../build-payload"` makes the finalizer read, and possibly upload, another
+   file. A mirror that decodes is used even when it belongs to another build or mode, and it is not
+   scrubbed again.
+3. **A failed spool write loses the build.** `uploadOrSpool` returns nothing, so the marker is deleted
+   even if the payload was neither sent nor spooled.
+4. **A server that drops connections stalls the build.** Each marker makes its own attempt with a 15
+   second timeout, so a kept backlog of 20 could take about five minutes.
+5. **Smaller:** marker and mirror files are read without a size limit, and a start time in the future
+   does not expire.
+
+### 8.2 Changes
+
+- **Consent at record time.** `StartMarker` gets an additive `localUploadAllowed: Boolean? = null`,
+  written with the marker: local uploads enabled, and the opt-in file present or not required. For a
+  `LOCAL` marker:
+  - `false`: never uploaded, whatever the current configuration says; the marker is deleted;
+  - `null` (written by an older plugin version): judged by the current configuration as before, but
+    never kept for a later build;
+  - `true`: kept as designed in §4.
+  The current configuration is still checked at upload time, so consent withdrawn later also counts.
+  This is stricter than spec §3.9 requires. It also covers a marker beyond the 20 that one build
+  visits.
+- **Validation.** A marker counts only if its build id equals its file name, which rules out path
+  separators; otherwise it is dropped like a corrupt one. A mirror is used only if its build id, mode,
+  start time and `INTERRUPTED` outcome match the marker, and it is scrubbed again. Anything else is
+  synthesized from the marker. Files over 1 MiB count as corrupt.
+- **Upload result.** `uploadOrSpool` reports whether the payload was sent, spooled, rejected or lost.
+  A lost payload keeps its marker. A rejected one is dropped, as for any build.
+- **Stop when unreachable.** After the first marker that could not be sent, the remaining ones wait for
+  the next build.
+- **Future start times.** A marker dated more than a day ahead is pruned.
+
+### 8.3 Accepted
+
+- With telemetry disabled the finalizer returns before it looks at markers, so the
+  `TELEMETRY_DISABLED` row in §4.1 never applies here: markers stay untouched until telemetry is on
+  again or the TTL passes. This was already so before this plan.
+- Two builds that finalize at the same time in one checkout can both send the same marker. The server
+  deduplicates by build id.
+- A mirror expires by file age, so a local copy can outlive its marker by up to 14 days.
+
+### 8.4 Tests
+
+One functional case each for the consent order in 8.1.1, a mismatched build id, a mirror of another
+build, and an unwritable spool; one that counts requests when the server fails; unit cases for the
+future start time and the upload results.
