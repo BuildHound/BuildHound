@@ -34,9 +34,9 @@ class InternalAdaptersCollector : BuildHoundExtensionContributor {
             return null
 
         val root = acc.projectRoot
-        // Only task rows are hashed, so a warnings-only build creates no salt file.
+        // No salt file unless there is something to hash.
         val salt =
-            root?.takeIf { acc.byPath.isNotEmpty() }?.let {
+            root?.takeIf { acc.byPath.values.any(TaskAccum::hasHashable) }?.let {
                 runCatching { SaltHasher.readOrCreateSalt(File(it, SaltHasher.SALT_PATH)) }.getOrNull()
             }
         val (kept, droppedTasks) =

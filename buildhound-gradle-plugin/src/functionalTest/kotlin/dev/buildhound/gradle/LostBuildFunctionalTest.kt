@@ -313,8 +313,9 @@ class LostBuildFunctionalTest {
         // Also when a server is there on the first visit.
         setUpPublishingProject()
         seedMarker("pre-consent", localUploadAllowed = false)
+        seedMarker("older-plugin", localUploadAllowed = null)
         runner("hello").build()
-        assertFalse("pre-consent" in receivedIds(), "$received")
+        assertTrue(receivedIds().none { it == "pre-consent" || it == "older-plugin" }, "$received")
         assertTrue(startedDir().listFiles().orEmpty().isEmpty())
     }
 
@@ -356,38 +357,45 @@ class LostBuildFunctionalTest {
             recorded(expectHit = true) { stock() }.contains(""""localUploadAllowed":true"""),
             "the opt-in file is checked while the build runs, not stored in the configuration cache",
         )
+        // A changed setting must not be replayed from an older configuration-cache entry.
+        val wired = {
+            File(projectDir, "settings.gradle.kts").writeText(
+                """
+                plugins { id("dev.buildhound") }
+                buildhound {
+                    localBuilds { enabled = providers.gradleProperty("publish").map { it.toBoolean() } }
+                }
+                """.trimIndent(),
+            )
+        }
+        val properties = File(projectDir, "gradle.properties")
+        for (publish in listOf(true, false)) {
+            properties.writeText("publish=$publish")
+            assertTrue(recorded { wired() }.contains(""""localUploadAllowed":$publish"""), "publish=$publish")
+        }
     }
 
     @Test
-    fun `a marker cannot name another file and a foreign mirror is not published`() {
+    fun `a marker cannot name another file and a mirror is never published`() {
         setUpPublishingProject()
         File(projectDir, "build/buildhound").mkdirs()
         val start = System.currentTimeMillis() - 60_000
-        fun payload(id: String = "seeded", mode: String = "local", startedAt: Long = start, outcome: String = "INTERRUPTED") =
-            """{"buildId":"$id","startedAt":$startedAt,"finishedAt":$startedAt,"outcome":"$outcome",""" +
-                """"mode":"$mode","projectKey":"foreign"}"""
+        fun payload(id: String) =
+            """{"buildId":"$id","startedAt":$start,"finishedAt":$start,"outcome":"INTERRUPTED",""" +
+                """"mode":"local","projectKey":"foreign"}"""
         File(projectDir, "build/buildhound/secret.json").writeText(payload(id = "../secret"))
         seedMarker("../secret", startedAtMs = start, fileName = "sneaky")
         interruptedDir().mkdirs()
-        // Each mirror differs from its marker in one field.
-        val mirrors = mapOf(
-            "wrong-id" to payload(id = "other"),
-            "wrong-mode" to payload(id = "wrong-mode", mode = "ci"),
-            "wrong-start" to payload(id = "wrong-start", startedAt = start - 1),
-            "wrong-outcome" to payload(id = "wrong-outcome", outcome = "SUCCESS"),
-        )
-        for ((id, mirror) in mirrors) {
-            seedMarker(id, startedAtMs = start)
-            File(interruptedDir(), "$id.json").writeText(mirror)
-        }
+        // Even a mirror that fits its marker is not a source.
+        seedMarker("seeded-dead", startedAtMs = start)
+        File(interruptedDir(), "seeded-dead.json").writeText(payload(id = "seeded-dead"))
 
         runner("hello").build()
 
         assertFalse(File(startedDir(), "sneaky.json").exists(), "dropped like a corrupt marker")
         assertTrue(received.none { "foreign" in it }, "$received")
-        val published = received.filter { "INTERRUPTED" in it }
-        assertEquals(mirrors.size, published.size, "made from the markers instead: $received")
-        assertEquals(mirrors.keys, receivedIds().filter { it in mirrors }.toSet())
+        val published = received.single { "INTERRUPTED" in it }
+        assertTrue(""""buildId":"seeded-dead"""" in published && """"projectKey":"prior"""" in published, published)
     }
 
     @Test
@@ -418,6 +426,13 @@ class LostBuildFunctionalTest {
         runner("hello").build()
         assertTrue(startedDir().list().orEmpty().isEmpty())
         assertTrue(receivedIds().containsAll(listOf("dead-1", "dead-2", "dead-3")), "${receivedIds()}")
+
+        // A permanent rejection is dropped, as for any build.
+        status = 400
+        seedMarker("rejected")
+        runner("hello").build()
+        assertTrue(startedDir().list().orEmpty().isEmpty())
+        assertFalse(File(spool, "rejected.json.gz").exists())
     }
 
     @Test

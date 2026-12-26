@@ -5,7 +5,6 @@ import dev.buildhound.commons.payload.BuildHoundCollectorRegistry
 import dev.buildhound.commons.payload.BuildHoundExtensionContributor
 import dev.buildhound.commons.payload.BuildHoundJson
 import dev.buildhound.commons.payload.BuildMode
-import dev.buildhound.commons.payload.BuildOutcome
 import dev.buildhound.commons.payload.BuildPayload
 import dev.buildhound.commons.payload.ConfigurationCacheState
 import dev.buildhound.commons.payload.ExtensionContributionContext
@@ -784,35 +783,19 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
         return reachable
     }
 
-    /** The lost build's payload: its local mirror if there is one, otherwise made from [marker] and written. */
+    /**
+     * The lost build's payload, always made from [marker]: the `interrupted/` mirror is a copy for the
+     * user, written once and never read back, so whatever is in that file cannot be published.
+     */
     private fun interruptedPayload(parameters: Parameters, marker: StartMarker): BuildPayload {
-        val roots = scrubRoots(parameters.rootDir.orNull)
+        val payload =
+            PayloadAssembler.assembleInterrupted(marker, scrubRoots(parameters.rootDir.orNull))
         val localDir = File(parameters.outputDir.get(), "interrupted").apply { mkdirs() }
         val mirror = File(localDir, "${marker.buildId}.json")
-        // A retained marker is re-visited by every later build, so do not pay assembly twice. The
-        // mirror is written with `prettyJson`, which is `BuildHoundJson.payload` plus prettyPrint —
-        // an encoding-only setting — so it decodes with the wire configuration and re-encodes to
-        // the compact wire form. Missing mirror (its own mtime TTL pruned it while the marker
-        // survived) falls back to synthesizing.
-        return mirror
-            .takeIf { it.isFile && it.length() <= MAX_MARKER_FILE_BYTES }
-            ?.let {
-                runCatching {
-                    BuildHoundJson.payload.decodeFromString(
-                        BuildPayload.serializer(),
-                        it.readText(),
-                    )
-                }
-                    .getOrNull()
-            }
-            ?.takeIf { it.isMirrorOf(marker) }
-            ?.let { PayloadScrubber.scrub(it, roots) }
-            ?: PayloadAssembler.assembleInterrupted(marker, roots)
-                .also {
-                    mirror.writeText(
-                        prettyJson.encodeToString(BuildPayload.serializer(), it),
-                    )
-                }
+        if (!mirror.isFile) {
+            mirror.writeText(prettyJson.encodeToString(BuildPayload.serializer(), payload))
+        }
+        return payload
     }
 
     /**
@@ -838,8 +821,9 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
     ): Boolean {
         val payload = interruptedPayload(parameters, marker)
         // Consent is judged twice: as it was when the build ran and as it is now. Without the first, a
-        // later opt-in would publish a build recorded before it.
-        if (marker.mode == BuildMode.LOCAL && marker.localUploadAllowed == false) {
+        // later opt-in would publish a build recorded before it. Nothing on record (a marker of an older
+        // plugin version) counts as no.
+        if (marker.mode == BuildMode.LOCAL && marker.localUploadAllowed != true) {
             logger.info(
                 "[buildhound] interrupted build {} kept local: not allowed when it ran",
                 marker.buildId,
@@ -873,12 +857,7 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
                 result != PayloadUploader.Result.LOST
             }
             is UploadGate.Decision.Skip ->
-                // A local marker without recorded consent comes from an older plugin version. It cannot
-                // show that the build was allowed to publish, so it is not kept.
-                if (
-                    decision.retryWhenServerConfigured &&
-                        (marker.mode != BuildMode.LOCAL || marker.localUploadAllowed == true)
-                ) {
+                if (decision.retryWhenServerConfigured) {
                     logger.info(
                         "[buildhound] interrupted build {} kept for a later build to publish: {}",
                         payload.buildId,
@@ -1039,7 +1018,7 @@ internal fun readJvmArtifacts(
     JvmArtifactSize(module = location.module, kind = location.kind, sizeBytes = file.length())
 }
 
-/** A marker or its mirror is far below this; anything larger is not ours, so never load it (plan 110). */
+/** A marker is far below this; anything larger is not ours, so never load it (plan 110). */
 private const val MAX_MARKER_FILE_BYTES = 1024L * 1024
 
 /** Execution-time check for the local opt-in file (spec §3.7); [overridePath] is a test seam. */
@@ -1050,14 +1029,6 @@ internal fun optInMarkerExists(overridePath: String?): Boolean =
         marker.exists()
     }
         .getOrDefault(false)
-
-/** Whether this payload is the interrupted build of [marker], and not a file of some other build. */
-private fun BuildPayload.isMirrorOf(marker: StartMarker): Boolean =
-    buildId == marker.buildId &&
-        outcome == BuildOutcome.INTERRUPTED &&
-        mode == marker.mode &&
-        startedAt == marker.startedAtMs &&
-        tasks.isEmpty()
 
 /**
  * The CC entry-load proxy (plan 064, research F14): the milliseconds from the [anchorMs] service-

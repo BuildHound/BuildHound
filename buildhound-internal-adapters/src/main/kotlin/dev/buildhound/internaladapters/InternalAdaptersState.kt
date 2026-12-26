@@ -280,6 +280,10 @@ class TaskAccum {
     @Volatile var cachingDisabledReason: String? = null
     @Volatile var cachingDisabledCategory: String? = null
 
+    /** Whether the payload will carry a salted hash for this task. */
+    fun hasHashable(): Boolean =
+        cacheKeyRaw != null || originCacheKeyRaw != null || originBuildInvocationId != null
+
     /**
      * Cache-transfer accumulation (plan 067): bytes moved + load/store op wall time, summed across this
      * task's `BuildCache{Local,Remote}{Load,Store}` ops. A task has at most one load and one store, run

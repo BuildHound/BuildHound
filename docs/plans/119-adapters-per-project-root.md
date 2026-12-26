@@ -31,7 +31,7 @@ collector uses that root for scrubbing and to read the salt.
   no hashes, and paths are fully redacted.
 - The listener keeps raw keys in memory without touching the salt. `InternalAdaptersCollector` hashes
   them, as it already does, with the salt read from `<root>/.gradle/buildhound/internal-adapters.salt`.
-  It reads the salt only when there are task rows, so a warnings-only build creates no salt file.
+  It reads the salt only when there is something to hash, so a warnings-only build creates no salt file.
 - `BuildOperationAdapter` no longer needs a root, and `configure` no longer takes one. The daemon-wide
   salt field and its accessors go away.
 
