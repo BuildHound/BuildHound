@@ -1,5 +1,7 @@
 # 110 — Keep an interrupted build's marker until it can actually be published
 
+**Status: implemented; closed 2026-12-26.**
+
 ## 1. Source
 
 Non-blocking finding from the plan 109 pre-merge review (delta round). Plan 109 scoped out every
@@ -290,3 +292,20 @@ because the plugin's unit tests run without the Gradle API that the uploader log
 The same two reviewers, in new contexts, checked the changes above. Their findings led to: consent
 settings that fail closed, no second attempt from the spool, `null` consent treated as no, and the payload
 made only from the marker. The security review found no blocking issue.
+
+## Closing evidence (2026-12-26)
+
+The original change merged with plan 109; the §8 changes merged in [PR #169](https://github.com/BuildHound/BuildHound/pull/169); CI passed on Linux, macOS, Windows and the Gradle 8.14 floor. CodeQL's `Analyze (java-kotlin)` failed only because it does not support Kotlin 2.5 yet, the gap the owner accepted in plan 113.
+
+1. Met: `a retained marker is published by a later build that has a server`.
+2. Met: `a marker skipped for a missing local opt-in is still deleted`, and
+   `an offline build the consent rule would block is not published after a later opt-in`.
+3. Met as redefined in §8.2: `a retained marker does not rewrite its local mirror on later builds`.
+   The payload itself is made again on each visit.
+4. Met: the finalizer branches on `retryWhenServerConfigured` and only logs `reason`; `UploadGateTest`
+   covers the flag.
+5. Met: the 2026-08-14 row in the architecture decision log.
+6. Met: §8. One finding was not adopted: an unreadable `requireOptInFile` falls back to "required", so an
+   existing opt-in file still counts as consent. The reviewer did not check that decision again.
+
+The tests named in 1 to 3 are in `LostBuildFunctionalTest`.

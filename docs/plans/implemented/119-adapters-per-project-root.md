@@ -1,5 +1,7 @@
 # 119 — Internal adapters use the finishing build's own project root and salt
 
+**Status: implemented; closed 2026-12-26.**
+
 ## 1. Source
 
 Found while finishing [plan 075](075-internal-adapters-cc-hit-toggle-rehydration.md), which bounded
@@ -57,3 +59,13 @@ different hashes once, after the upgrade.
 1. No salt or project root is kept in daemon state beyond the build that settled it.
 2. The tests of §5 pass, and the functional one fails without the fix.
 3. Both CLAUDE.md §3 reviews pass.
+
+## Closing evidence (2026-12-26)
+
+Merged in [PR #169](https://github.com/BuildHound/BuildHound/pull/169); CI passed on Linux, macOS, Windows and the Gradle 8.14 floor. CodeQL's `Analyze (java-kotlin)` failed only because it does not support Kotlin 2.5 yet, the gap the owner accepted in plan 113.
+
+1. Met: `InternalAdaptersState` keeps no salt, and the root travels on the settled rows.
+2. Met: the unit tests are in `InternalAdaptersUnitTest`; the functional test is
+   `two projects in one daemon each use their own salt and root, on a CC hit too (plan 119)` and was seen
+   to fail without the fix.
+3. Met: both reviews ran, and their findings are fixed.
