@@ -263,9 +263,10 @@ the code before it was accepted.
   A lost payload keeps its marker. A rejected one is dropped, as for any build.
 - **Stop when unreachable.** After the first marker that could not be sent, the remaining ones wait for
   the next build. That build also leaves the spool alone, since it holds the payload that just failed.
-- **Unreadable consent.** If `localBuilds.enabled` or `requireOptInFile` is wired to a provider that is
-  absent or throws, local builds do not publish. A throw used to fail the build when Gradle stored the
-  configuration-cache entry.
+- **Unreadable consent.** A setting wired to a provider that is absent or throws takes its strictest
+  value. For `localBuilds.enabled` that is off, so local builds do not publish. For `requireOptInFile` it
+  is on, so they publish only if the user has created the opt-in file, which is consent in itself. A
+  throw used to fail the build when Gradle stored the configuration-cache entry.
 - **Future start times.** A marker dated more than a day ahead is pruned.
 
 ### 8.3 Accepted
