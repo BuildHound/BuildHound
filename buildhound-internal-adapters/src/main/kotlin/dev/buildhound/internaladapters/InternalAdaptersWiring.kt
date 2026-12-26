@@ -81,7 +81,6 @@ object InternalAdaptersWiring {
             InternalAdaptersState.configure(
                 perFile = perFileHashes,
                 gradle = GradleVersion.current().version,
-                root = settings.rootProject.projectDir.path,
                 edges = edges,
                 collectCacheOrigins = collectCacheOrigins,
                 collectDeprecations = collectDeprecations,
@@ -178,7 +177,7 @@ object InternalAdaptersWiring {
     private fun registerBuildOpListener(settings: Settings) {
         val gradle = settings.gradle as GradleInternal
         val manager = gradle.services.get(BuildOperationListenerManager::class.java)
-        manager.addListener(BuildOperationAdapter(settings.rootProject.projectDir))
+        manager.addListener(BuildOperationAdapter())
     }
 
     private fun registerLogListener(settings: Settings) {

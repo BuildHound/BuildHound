@@ -24,6 +24,9 @@ import javax.crypto.spec.SecretKeySpec
 object SaltHasher {
 
     private const val SALT_BYTES = 32
+
+    /** Relative to the project root. */
+    const val SALT_PATH: String = ".gradle/buildhound/internal-adapters.salt"
     private const val DOMAIN = "fp:"
     private const val DIGEST_PREFIX_BYTES = 8
     private const val BYTE_MASK = 0xff

@@ -4,6 +4,8 @@ import dev.buildhound.commons.payload.BuildHoundJson
 import dev.buildhound.commons.payload.BuildPayload
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -93,7 +95,9 @@ class InternalAdaptersCaptureFunctionalTest {
         }
     }
 
-    private data class Block(val logWarnings: List<String>, val deprecations: List<String>, val tasks: Int)
+    private data class Block(val logWarnings: List<String>, val deprecations: List<String>, val cacheKeys: Map<String, String?>) {
+        val tasks: Int get() = cacheKeys.size
+    }
 
     /** Reads `extensions.internalAdapters` generically, or null when the key is absent. */
     private fun block(): Block? {
@@ -105,7 +109,10 @@ class InternalAdaptersCaptureFunctionalTest {
         return Block(
             logWarnings = arr("logWarnings"),
             deprecations = arr("deprecations"),
-            tasks = obj["tasks"]?.jsonArray?.size ?: 0,
+            cacheKeys = obj["tasks"]?.jsonArray.orEmpty().associate { task ->
+                task.jsonObject.getValue("path").jsonPrimitive.content to
+                    task.jsonObject["cacheKey"]?.jsonPrimitive?.content
+            },
         )
     }
 
@@ -275,6 +282,44 @@ class InternalAdaptersCaptureFunctionalTest {
         runnerIn(sharedTestKitDir, "foreign").withProjectDir(other).build()
         assertCacheHit(ccBuild(*optedIn))
         assertNothingForeign()
+    }
+
+    @Test
+    fun `two projects in one daemon each use their own salt and root, on a CC hit too (plan 119)`() {
+        val toggles = "collectCacheOrigins = true\ncollectLogWarnings = true"
+        val own = projectDir
+        fun build(dir: File): BuildResult {
+            projectDir = dir
+            return ccBuild("compileJava", "warnInside", "--build-cache", "--rerun-tasks")
+        }
+        fun create(dir: File) {
+            projectDir = dir.apply { mkdirs() }
+            setUp(toggles)
+            File(dir, "build.gradle.kts").appendText(
+                """
+
+                tasks.register("warnInside") {
+                    val inside = file("inside.txt").path
+                    doLast { logger.warn("see " + inside) }
+                }
+                """.trimIndent(),
+            )
+        }
+        fun cacheKey(): String {
+            assertTrue(block()?.logWarnings.orEmpty().contains("see inside.txt"), "own root: ${block()}")
+            return block()?.cacheKeys?.get(":compileJava") ?: error("no cache key: ${block()}")
+        }
+        val other = File(own, "other")
+        create(own)
+        create(other)
+
+        build(own)
+        val first = cacheKey()
+        build(other)
+        // Same sources, so Gradle's own key is the same; only the salt separates the two projects.
+        assertNotEquals(first, cacheKey(), "another project's keys are not comparable")
+        assertCacheHit(build(own))
+        assertEquals(first, cacheKey(), "a project's keys stay comparable between its builds")
     }
 
     @Test

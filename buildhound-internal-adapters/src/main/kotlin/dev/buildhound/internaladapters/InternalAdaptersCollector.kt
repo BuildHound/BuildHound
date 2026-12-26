@@ -4,6 +4,7 @@ import dev.buildhound.commons.payload.BuildHoundExtensionContributor
 import dev.buildhound.commons.payload.BuildHoundJson
 import dev.buildhound.commons.payload.ExtensionContributionContext
 import dev.buildhound.commons.payload.PayloadScrubber
+import java.io.File
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -32,8 +33,12 @@ class InternalAdaptersCollector : BuildHoundExtensionContributor {
         )
             return null
 
-        val salt = InternalAdaptersState.salt()
         val root = InternalAdaptersState.projectRoot()
+        // Only task rows are hashed, so a warnings-only build creates no salt file.
+        val salt =
+            root?.takeIf { acc.byPath.isNotEmpty() }?.let {
+                runCatching { SaltHasher.readOrCreateSalt(File(it, SaltHasher.SALT_PATH)) }.getOrNull()
+            }
         val (kept, droppedTasks) =
             Caps.capList(acc.byPath.entries.sortedBy { it.key }, Caps.MAX_TASKS)
 
