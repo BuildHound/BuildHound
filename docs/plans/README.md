@@ -54,8 +54,9 @@ Open — plugin, commons, server:
   nothing published and no rows appeared. [109](109-nightly-benchmark-init-script-pickup.md) repairs
   that and closes this criterion with it.
 - [109](109-nightly-benchmark-init-script-pickup.md) — nightly benchmark init-script pickup repair.
-  The fix is in; criterion 4 (production `#/benchmark` rows for the dispatched run's seed ref) needs
-  a post-merge `workflow_dispatch` plus a dashboard read.
+  The fix is in and the scheduled run of 2026-12-26 uploaded 72 payloads from all 20 cells without a
+  failure. Criterion 4 still needs a dashboard read of production `#/benchmark` for seed ref
+  `51928338289`.
 - [110](110-interrupted-marker-retention.md) — retain an interrupted build's marker until it can
   publish. Criterion 6 is a §3 review round covering the plugin change, which the earlier 109 rounds
   do not.

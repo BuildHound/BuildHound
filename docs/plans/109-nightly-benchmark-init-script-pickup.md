@@ -344,3 +344,16 @@ is a hole this plan's own reasoning left:
 - **A `profile.log` format change in a future gradle-profiler bump** would break the check. It
   breaks *loudly* (missing `payload uploaded` → red cell), which is the correct direction for a
   check whose whole purpose is to fail closed.
+
+## 8. Evidence after merge (2026-12-26)
+
+Scheduled run [51928338289](https://github.com/BuildHound/BuildHound/actions/runs/51928338289) on
+`main` passed in all 20 cells. Counted in each cell's archived `profile.log`:
+
+- every cell contains `sample benchmark init: telemetry redirected` and `payload uploaded`;
+- 72 payloads were uploaded in total, with no `upload failed`, `server rejected` or
+  `benchmark mode not activated` line in any cell.
+
+That is criterion 2, from a scheduled run rather than a dispatched one. Criterion 4 stays open: it
+needs someone with a production read token to confirm the rows for seed ref `51928338289` on
+`#/benchmark`. An accepted upload shows that the server took the payload, not that the page shows it.
