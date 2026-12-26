@@ -411,6 +411,7 @@ class LostBuildFunctionalTest {
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome)
         assertEquals(listOf("dead-1"), receivedIds().filter { it.orEmpty().startsWith("dead-") })
+        assertEquals(2, received.size, "and the build's own upload is still tried: ${receivedIds()}")
         assertEquals(3, startedDir().listFiles().orEmpty().size, "no marker is lost")
 
         // Spooling works again: the tried marker moves to the spool and the others wait.
@@ -418,6 +419,7 @@ class LostBuildFunctionalTest {
         received.clear()
         runner("hello").build()
         assertEquals(1, receivedIds().count { it.orEmpty().startsWith("dead-") }, "${receivedIds()}")
+        assertEquals(2, received.size, "${receivedIds()}")
         assertTrue(File(spool, "dead-1.json.gz").isFile)
         assertEquals(setOf("dead-2.json", "dead-3.json"), startedDir().list().orEmpty().toSet())
 
@@ -432,6 +434,7 @@ class LostBuildFunctionalTest {
         seedMarker("rejected")
         runner("hello").build()
         assertTrue(startedDir().list().orEmpty().isEmpty())
+        assertTrue("rejected" in receivedIds(), "${receivedIds()}")
         assertFalse(File(spool, "rejected.json.gz").exists())
     }
 
@@ -444,13 +447,19 @@ class LostBuildFunctionalTest {
             val settings = File(projectDir, "settings.gradle.kts")
             settings.appendText("\nbuildhound { localBuilds { $broken } }\n")
             seedMarker("seeded-dead")
-            repeat(2) { // store, then reuse
+            for (reuse in listOf(false, true)) {
                 val result = runner("hello").build()
+                assertEquals(reuse, result.output.contains("Reusing configuration cache"), result.output)
                 assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome)
                 assertTrue(File(projectDir, "build/buildhound/build-payload.json").delete(), "payload written")
             }
             assertTrue(received.isEmpty(), "$broken: $received")
         }
+
+        // `requireOptInFile` falls back to "required", so a user who did opt in still publishes.
+        optInFile().writeText("")
+        runner("hello").build()
+        assertEquals(1, received.size, "$received")
     }
 
     @Test

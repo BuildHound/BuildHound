@@ -817,7 +817,7 @@ constructor(
 
     /**
      * The value, or [fallback] when it is absent or throws. Gradle evaluates parameters when it stores
-     * the CC entry, where a throw fails the build. Consent settings fall back to "do not publish".
+     * the CC entry, where a throw fails the build. Consent settings fall back to their strictest value.
      */
     private fun Provider<Boolean>.orFallback(fallback: Boolean): Boolean =
         runCatching { getOrElse(fallback) }.getOrDefault(fallback)
