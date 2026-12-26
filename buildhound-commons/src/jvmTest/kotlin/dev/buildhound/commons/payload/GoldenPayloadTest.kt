@@ -687,9 +687,12 @@ class GoldenPayloadTest {
             mode = BuildMode.CI,
             projectKey = "pilot-android",
             requestedTasks = listOf("assembleDebug", "test"),
+            localUploadAllowed = false,
         )
         val json = BuildHoundJson.payload.encodeToString(StartMarker.serializer(), marker)
         assertEquals(marker, BuildHoundJson.payload.decodeFromString(StartMarker.serializer(), json))
+        val old = """{"buildId":"a","startedAtMs":1,"mode":"local"}"""
+        assertNull(BuildHoundJson.payload.decodeFromString(StartMarker.serializer(), old).localUploadAllowed)
     }
 
     @Test

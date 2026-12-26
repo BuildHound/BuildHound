@@ -28,12 +28,18 @@ import org.gradle.tooling.events.task.TaskSuccessResult
  * source here would be unreliable on the CC-enabled CI builds that matter (see [StartMarker]).
  * [mode] is resolved with no CI context. `null` context (from a disabled build) means "write no
  * marker".
+ *
+ * [localBuildsEnabled], [requireOptInFile] and [optInFile] let the collector record the build's consent
+ * in the marker; whether the opt-in file exists is checked when the marker is written (plan 110).
  */
 data class MarkerContext(
     val startedDir: String,
     val projectKey: String?,
     val requestedTasks: List<String>,
     val mode: BuildMode,
+    val localBuildsEnabled: Boolean,
+    val requireOptInFile: Boolean,
+    val optInFile: String?,
 ) : java.io.Serializable {
     private companion object {
         private const val serialVersionUID: Long = 1L
@@ -115,6 +121,8 @@ abstract class TaskEventCollector : BuildService<TaskEventCollector.Params>, Ope
             mode = context.mode,
             projectKey = context.projectKey,
             requestedTasks = context.requestedTasks,
+            localUploadAllowed =
+                context.localBuildsEnabled && (!context.requireOptInFile || optInMarkerExists(context.optInFile)),
         )
         val dir = File(context.startedDir).apply { mkdirs() }
         File(dir, "$buildId.json").writeText(BuildHoundJson.payload.encodeToString(StartMarker.serializer(), marker))

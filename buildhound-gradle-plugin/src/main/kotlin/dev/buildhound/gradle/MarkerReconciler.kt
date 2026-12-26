@@ -17,13 +17,17 @@ internal object MarkerReconciler {
     /** A marker older than this is presumed genuinely orphaned and pruned without synthesizing. */
     const val TTL_MS: Long = 14L * 24 * 60 * 60 * 1000
 
+    /** A start time further ahead than this is wrong (clock change, damage) and would never expire. */
+    const val MAX_FUTURE_MS: Long = 24L * 60 * 60 * 1000
+
     /** [reconcile] → synthesize+route an INTERRUPTED build; [prune] (buildIds) → delete, no synthesis. */
     data class Plan(val reconcile: List<StartMarker>, val prune: List<String>)
 
     fun plan(markers: List<StartMarker>, nowMs: Long, max: Int = MAX_RECONCILE, ttlMs: Long = TTL_MS): Plan {
         // Oldest first, so the longest-lost build surfaces first and the cap is deterministic.
         val sorted = markers.sortedBy { it.startedAtMs }
-        val (expired, live) = sorted.partition { nowMs - it.startedAtMs > ttlMs }
+        val validStart = (nowMs - ttlMs)..(nowMs + MAX_FUTURE_MS)
+        val (live, expired) = sorted.partition { it.startedAtMs in validStart }
         // Live overflow beyond `max` is neither reconciled nor pruned this build. That USED to
         // converge on its own, because every reconciled marker was then deleted and the window
         // advanced by `max` each build. Since plan 110 a marker whose upload was skipped for a

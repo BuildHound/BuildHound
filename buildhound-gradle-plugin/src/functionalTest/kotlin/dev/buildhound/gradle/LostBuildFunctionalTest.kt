@@ -29,12 +29,17 @@ class LostBuildFunctionalTest {
     /** Decompressed bodies of the payloads the stub ingest server received. */
     private val received = CopyOnWriteArrayList<String>()
 
+    /** What the stub server answers. */
+    @Volatile private var status = 202
+
+    private fun receivedIds() = received.map { Regex(""""buildId":"([^"]*)"""").find(it)?.groupValues?.get(1) }
+
     @BeforeTest
     fun startServer() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/builds") { exchange ->
             received += GZIPInputStream(exchange.requestBody).readBytes().decodeToString()
-            exchange.sendResponseHeaders(202, -1)
+            exchange.sendResponseHeaders(status, -1)
             exchange.close()
         }
         server.start()
@@ -116,10 +121,17 @@ class LostBuildFunctionalTest {
     private fun interruptedDir() = File(projectDir, "build/buildhound/interrupted")
 
     /** Seed a stale marker as if a prior build died before finalizing; startedAt is recent (within TTL). */
-    private fun seedMarker(buildId: String, startedAtMs: Long = System.currentTimeMillis() - 60_000) {
+    private fun seedMarker(
+        buildId: String,
+        startedAtMs: Long = System.currentTimeMillis() - 60_000,
+        localUploadAllowed: Boolean? = true,
+        fileName: String = buildId,
+    ) {
         startedDir().mkdirs()
-        File(startedDir(), "$buildId.json").writeText(
-            """{"buildId":"$buildId","startedAtMs":$startedAtMs,"mode":"local","projectKey":"prior","requestedTasks":["build"]}""",
+        val consent = localUploadAllowed?.let { ""","localUploadAllowed":$it""" }.orEmpty()
+        File(startedDir(), "$fileName.json").writeText(
+            """{"buildId":"$buildId","startedAtMs":$startedAtMs,"mode":"local","projectKey":"prior",""" +
+                """"requestedTasks":["build"]$consent}""",
         )
     }
 
@@ -284,6 +296,108 @@ class LostBuildFunctionalTest {
 
         assertTrue(File(startedDir(), "seeded-dead.json").exists(), "still retained")
         assertEquals(sentinel, mirror.readText(), "the mirror must be reused, not rewritten")
+    }
+
+    /**
+     * The order the review of plan 110 found: consent arrives while the build is still offline, so when
+     * the marker is next visited only the server is missing.
+     */
+    @Test
+    fun `a build that ran without consent is not published after an opt-in and a later server`() {
+        setUpPlainProject() // consent given, no server
+        seedMarker("pre-consent", localUploadAllowed = false)
+        seedMarker("older-plugin", localUploadAllowed = null)
+        runner("hello").build()
+        assertTrue(startedDir().listFiles().orEmpty().isEmpty(), "neither marker shows consent, so none is kept")
+
+        // Also when a server is there on the first visit.
+        setUpPublishingProject()
+        seedMarker("pre-consent", localUploadAllowed = false)
+        runner("hello").build()
+        assertFalse("pre-consent" in receivedIds(), "$received")
+        assertTrue(startedDir().listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `the marker of a running build records whether it may be published`() {
+        fun recorded(settings: () -> Unit): String {
+            settings()
+            File(projectDir, "build.gradle.kts").writeText(
+                """
+                tasks.register("first")
+                tasks.register("copyMarker") {
+                    dependsOn("first")
+                    val started = file("build/buildhound/started")
+                    val copy = file("marker-copy.json")
+                    doLast {
+                        // Task events arrive asynchronously, so wait for the one that writes the marker.
+                        val deadline = System.nanoTime() + 20_000_000_000
+                        var text = ""
+                        while (!text.endsWith("}") && System.nanoTime() < deadline) {
+                            Thread.sleep(20)
+                            text = started.listFiles()?.singleOrNull()?.readText().orEmpty()
+                        }
+                        copy.writeText(text)
+                    }
+                }
+                """.trimIndent(),
+            )
+            runner("copyMarker").build()
+            return File(projectDir, "marker-copy.json").readText()
+        }
+        assertTrue(recorded(::setUpPlainProject).contains(""""localUploadAllowed":true"""), "opt-in not required")
+        val stock = {
+            File(projectDir, "settings.gradle.kts").writeText("""plugins { id("dev.buildhound") }""")
+        }
+        assertTrue(recorded(stock).contains(""""localUploadAllowed":false"""), "required and missing")
+        optInFile().writeText("")
+        assertTrue(recorded(stock).contains(""""localUploadAllowed":true"""), "required and present")
+    }
+
+    @Test
+    fun `a marker cannot name another file and a foreign mirror is not published`() {
+        setUpPublishingProject()
+        File(projectDir, "build/buildhound").mkdirs()
+        val foreign = """{"buildId":"foreign","startedAt":1,"finishedAt":2,"outcome":"SUCCESS","mode":"local"}"""
+        File(projectDir, "build/buildhound/secret.json").writeText(foreign)
+        seedMarker("../secret", fileName = "sneaky")
+        seedMarker("seeded-dead")
+        interruptedDir().mkdirs()
+        File(interruptedDir(), "seeded-dead.json").writeText(foreign)
+
+        runner("hello").build()
+
+        assertFalse(File(startedDir(), "sneaky.json").exists(), "dropped like a corrupt marker")
+        assertFalse("foreign" in receivedIds(), "$received")
+        val published = received.single { """"buildId":"seeded-dead"""" in it }
+        assertTrue(published.contains("INTERRUPTED"), "made from the marker instead: $published")
+    }
+
+    @Test
+    fun `an unreachable server is tried for one marker only, and a lost payload keeps its marker`() {
+        setUpPublishingProject()
+        status = 503
+        val now = System.currentTimeMillis()
+        for (i in 1..3) seedMarker("dead-$i", startedAtMs = now - 60_000 + i)
+        // A file where the spool directory belongs, so nothing can be spooled.
+        val spool = File(projectDir, "build/buildhound/spool").apply { writeText("") }
+
+        val result = runner("hello").build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome)
+        assertEquals(listOf("dead-1"), receivedIds().filter { it.orEmpty().startsWith("dead-") })
+        assertEquals(3, startedDir().listFiles().orEmpty().size, "no marker is lost")
+
+        // Spooling works again: the tried marker moves to the spool and the others wait.
+        spool.delete()
+        runner("hello").build()
+        assertTrue(File(spool, "dead-1.json.gz").isFile)
+        assertEquals(setOf("dead-2.json", "dead-3.json"), startedDir().list().orEmpty().toSet())
+
+        status = 202
+        runner("hello").build()
+        assertTrue(startedDir().list().orEmpty().isEmpty())
+        assertTrue(receivedIds().containsAll(listOf("dead-1", "dead-2", "dead-3")), "${receivedIds()}")
     }
 
     @Test

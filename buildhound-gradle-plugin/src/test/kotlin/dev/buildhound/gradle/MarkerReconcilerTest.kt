@@ -41,6 +41,18 @@ class MarkerReconcilerTest {
     }
 
     @Test
+    fun `a start time far in the future is pruned, a small clock difference is not`() {
+        val skewed = marker("skewed", ageMs = -60_000)
+        val wrong = marker("wrong", ageMs = -MarkerReconciler.MAX_FUTURE_MS - 1)
+        val damaged = StartMarker(buildId = "damaged", startedAtMs = Long.MIN_VALUE, mode = BuildMode.LOCAL)
+
+        val plan = MarkerReconciler.plan(listOf(skewed, wrong, damaged), nowMs = now)
+
+        assertEquals(listOf("skewed"), plan.reconcile.map { it.buildId })
+        assertEquals(setOf("wrong", "damaged"), plan.prune.toSet())
+    }
+
+    @Test
     fun `an empty directory yields an empty plan`() {
         val plan = MarkerReconciler.plan(emptyList(), nowMs = now)
         assertTrue(plan.reconcile.isEmpty() && plan.prune.isEmpty())
