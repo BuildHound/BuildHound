@@ -361,7 +361,8 @@ class InternalAdaptersUnitTest {
         assertEquals(0, originsOnly.droppedWarnings)
     }
 
-    private fun settle(on: Boolean) = settle(cacheOrigins = on, deprecations = on, logWarnings = on)
+    private fun settle(on: Boolean, root: File? = null) =
+        settle(cacheOrigins = on, deprecations = on, logWarnings = on, root = root)
 
     private fun settle(
         cacheOrigins: Boolean = false,
@@ -410,9 +411,9 @@ class InternalAdaptersUnitTest {
     }
 
     @Test
-    fun `a warnings-only build creates no salt file`() {
+    fun `a build with nothing to hash creates no salt file`() {
         captureEveryStream()
-        settle(deprecations = true, logWarnings = true, root = projects)
+        settle(on = true, root = projects)
         assertNotNull(contributed())
         assertFalse(File(projects, SaltHasher.SALT_PATH).exists())
     }

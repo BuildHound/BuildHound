@@ -248,20 +248,19 @@ the code before it was accepted.
 - **Consent at record time.** `StartMarker` gets an additive `localUploadAllowed: Boolean? = null`,
   written with the marker: local uploads enabled, and the opt-in file present or not required. For a
   `LOCAL` marker:
-  - `false`: never uploaded, whatever the current configuration says; the marker is deleted;
-  - `null` (written by an older plugin version): judged by the current configuration as before, but
-    never kept for a later build;
-  - `true`: kept as designed in §4.
+  - `true`: kept as designed in §4;
+  - `false` or `null` (written by an older plugin version): never uploaded, whatever the current
+    configuration says; the marker is deleted.
   The current configuration is still checked at upload time, so consent withdrawn later also counts.
   This is stricter than spec §3.9 requires. It also covers a marker beyond the 20 that one build
   visits.
 - **Validation.** A marker counts only if its build id equals its file name, which rules out path
-  separators; otherwise it is dropped like a corrupt one. A mirror is used only if its build id, mode,
-  start time and `INTERRUPTED` outcome match the marker, and it is scrubbed again. Anything else is
-  synthesized from the marker. Files over 1 MiB count as corrupt.
+  separators; otherwise it is dropped like a corrupt one, as is a marker over 1 MiB. The payload is
+  always made from the marker, and the mirror is only written, never read. This replaces the reuse in
+  §4.3: making the payload of a build without tasks costs less than reading and decoding the file, and
+  the content of the file no longer matters. Criterion 3 now means that the mirror is not written again.
 - **Upload result.** `uploadOrSpool` reports whether the payload was sent, spooled, rejected or lost.
-  A lost payload keeps its marker, also one from an older plugin version: today's configuration allowed
-  it, and it is judged again next time. A rejected one is dropped, as for any build.
+  A lost payload keeps its marker. A rejected one is dropped, as for any build.
 - **Stop when unreachable.** After the first marker that could not be sent, the remaining ones wait for
   the next build. That build also leaves the spool alone, since it holds the payload that just failed.
 - **Unreadable consent.** If `localBuilds.enabled` or `requireOptInFile` is wired to a provider that is
@@ -273,13 +272,20 @@ the code before it was accepted.
 
 - With telemetry disabled the finalizer returns before it looks at markers, so the
   `TELEMETRY_DISABLED` row in §4.1 never applies here: markers stay untouched until telemetry is on
-  again or the TTL passes. This was already so before this plan.
+  again, and expired ones are only pruned then. This was already so before this plan.
 - Two builds that finalize at the same time in one checkout can both send the same marker. The server
   deduplicates by build id.
 - A mirror expires by file age, so a local copy can outlive its marker by up to 14 days.
 
 ### 8.4 Tests
 
-One functional case each for the consent order in 8.1.1, a mismatched build id, a mirror of another
-build, and an unwritable spool; one that counts requests when the server fails; unit cases for the
-future start time and the upload results.
+Functional cases for the consent order in 8.1.1, recorded consent with a changed opt-in file and a changed
+setting, unreadable consent settings, a mismatched build id, a mirror as a source, and each upload result
+with the number of requests; a unit case for the future start time. The upload results have no unit test,
+because the plugin's unit tests run without the Gradle API that the uploader logs through.
+
+### 8.5 Second round (2026-12-26)
+
+The same two reviewers, in new contexts, checked the changes above. Their findings led to: consent
+settings that fail closed, no second attempt from the spool, `null` consent treated as no, and the payload
+made only from the marker. The security review found no blocking issue.
