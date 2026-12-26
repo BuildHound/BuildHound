@@ -33,7 +33,7 @@ class InternalAdaptersCollector : BuildHoundExtensionContributor {
         )
             return null
 
-        val root = InternalAdaptersState.projectRoot()
+        val root = acc.projectRoot
         // Only task rows are hashed, so a warnings-only build creates no salt file.
         val salt =
             root?.takeIf { acc.byPath.isNotEmpty() }?.let {

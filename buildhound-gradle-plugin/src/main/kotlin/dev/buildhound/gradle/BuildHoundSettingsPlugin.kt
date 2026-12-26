@@ -211,8 +211,9 @@ constructor(
                             projectKey = settings.rootProject.name,
                             requestedTasks = settings.startParameter.taskNames.toList(),
                             mode = markerMode,
-                            localBuildsEnabled = extension.localBuilds.enabled.getOrElse(true),
-                            requireOptInFile = extension.localBuilds.requireOptInFile.getOrElse(true),
+                            localBuildsEnabled = extension.localBuilds.enabled.orFallback(false),
+                            requireOptInFile =
+                                extension.localBuilds.requireOptInFile.orFallback(true),
                             optInFile =
                                 settings.providers.gradleProperty("buildhound.optin.file").orNull,
                         )
@@ -798,8 +799,12 @@ constructor(
             spec.parameters.serverToken.set(extension.server.token)
             spec.parameters.jobSummary.set(extension.ci.jobSummary)
             spec.parameters.dashboardUrl.set(extension.ci.dashboardUrl)
-            spec.parameters.localBuildsEnabled.set(extension.localBuilds.enabled)
-            spec.parameters.requireOptInFile.set(extension.localBuilds.requireOptInFile)
+            spec.parameters.localBuildsEnabled.set(
+                settings.providers.provider { extension.localBuilds.enabled.orFallback(false) }
+            )
+            spec.parameters.requireOptInFile.set(
+                settings.providers.provider { extension.localBuilds.requireOptInFile.orFallback(true) }
+            )
             // uploadInBackground (plan 027): a local build spools instead of attempting the inline
             // upload.
             spec.parameters.uploadInBackground.set(extension.upload.uploadInBackground)
@@ -809,6 +814,13 @@ constructor(
             )
         }
     }
+
+    /**
+     * The value, or [fallback] when it is absent or throws. Gradle evaluates parameters when it stores
+     * the CC entry, where a throw fails the build. Consent settings fall back to "do not publish".
+     */
+    private fun Provider<Boolean>.orFallback(fallback: Boolean): Boolean =
+        runCatching { getOrElse(fallback) }.getOrDefault(fallback)
 
     /**
      * The JUnit XML dir + module for one `Test` task, via the public Test report API (plan 024).

@@ -320,7 +320,7 @@ class LostBuildFunctionalTest {
 
     @Test
     fun `the marker of a running build records whether it may be published`() {
-        fun recorded(settings: () -> Unit): String {
+        fun recorded(expectHit: Boolean = false, settings: () -> Unit): String {
             settings()
             File(projectDir, "build.gradle.kts").writeText(
                 """
@@ -342,35 +342,52 @@ class LostBuildFunctionalTest {
                 }
                 """.trimIndent(),
             )
-            runner("copyMarker").build()
+            val result = runner("copyMarker").build()
+            assertEquals(expectHit, result.output.contains("Reusing configuration cache"), result.output)
             return File(projectDir, "marker-copy.json").readText()
         }
-        assertTrue(recorded(::setUpPlainProject).contains(""""localUploadAllowed":true"""), "opt-in not required")
+        assertTrue(recorded { setUpPlainProject() }.contains(""""localUploadAllowed":true"""), "opt-in not required")
         val stock = {
             File(projectDir, "settings.gradle.kts").writeText("""plugins { id("dev.buildhound") }""")
         }
-        assertTrue(recorded(stock).contains(""""localUploadAllowed":false"""), "required and missing")
+        assertTrue(recorded { stock() }.contains(""""localUploadAllowed":false"""), "required and missing")
         optInFile().writeText("")
-        assertTrue(recorded(stock).contains(""""localUploadAllowed":true"""), "required and present")
+        assertTrue(
+            recorded(expectHit = true) { stock() }.contains(""""localUploadAllowed":true"""),
+            "the opt-in file is checked while the build runs, not stored in the configuration cache",
+        )
     }
 
     @Test
     fun `a marker cannot name another file and a foreign mirror is not published`() {
         setUpPublishingProject()
         File(projectDir, "build/buildhound").mkdirs()
-        val foreign = """{"buildId":"foreign","startedAt":1,"finishedAt":2,"outcome":"SUCCESS","mode":"local"}"""
-        File(projectDir, "build/buildhound/secret.json").writeText(foreign)
-        seedMarker("../secret", fileName = "sneaky")
-        seedMarker("seeded-dead")
+        val start = System.currentTimeMillis() - 60_000
+        fun payload(id: String = "seeded", mode: String = "local", startedAt: Long = start, outcome: String = "INTERRUPTED") =
+            """{"buildId":"$id","startedAt":$startedAt,"finishedAt":$startedAt,"outcome":"$outcome",""" +
+                """"mode":"$mode","projectKey":"foreign"}"""
+        File(projectDir, "build/buildhound/secret.json").writeText(payload(id = "../secret"))
+        seedMarker("../secret", startedAtMs = start, fileName = "sneaky")
         interruptedDir().mkdirs()
-        File(interruptedDir(), "seeded-dead.json").writeText(foreign)
+        // Each mirror differs from its marker in one field.
+        val mirrors = mapOf(
+            "wrong-id" to payload(id = "other"),
+            "wrong-mode" to payload(id = "wrong-mode", mode = "ci"),
+            "wrong-start" to payload(id = "wrong-start", startedAt = start - 1),
+            "wrong-outcome" to payload(id = "wrong-outcome", outcome = "SUCCESS"),
+        )
+        for ((id, mirror) in mirrors) {
+            seedMarker(id, startedAtMs = start)
+            File(interruptedDir(), "$id.json").writeText(mirror)
+        }
 
         runner("hello").build()
 
         assertFalse(File(startedDir(), "sneaky.json").exists(), "dropped like a corrupt marker")
-        assertFalse("foreign" in receivedIds(), "$received")
-        val published = received.single { """"buildId":"seeded-dead"""" in it }
-        assertTrue(published.contains("INTERRUPTED"), "made from the marker instead: $published")
+        assertTrue(received.none { "foreign" in it }, "$received")
+        val published = received.filter { "INTERRUPTED" in it }
+        assertEquals(mirrors.size, published.size, "made from the markers instead: $received")
+        assertEquals(mirrors.keys, receivedIds().filter { it in mirrors }.toSet())
     }
 
     @Test
@@ -390,14 +407,35 @@ class LostBuildFunctionalTest {
 
         // Spooling works again: the tried marker moves to the spool and the others wait.
         spool.delete()
+        received.clear()
         runner("hello").build()
+        assertEquals(1, receivedIds().count { it.orEmpty().startsWith("dead-") }, "${receivedIds()}")
         assertTrue(File(spool, "dead-1.json.gz").isFile)
         assertEquals(setOf("dead-2.json", "dead-3.json"), startedDir().list().orEmpty().toSet())
 
         status = 202
+        received.clear()
         runner("hello").build()
         assertTrue(startedDir().list().orEmpty().isEmpty())
         assertTrue(receivedIds().containsAll(listOf("dead-1", "dead-2", "dead-3")), "${receivedIds()}")
+    }
+
+    @Test
+    fun `consent wired to an absent or throwing provider means no publishing, not a failed build`() {
+        val absent = "providers.gradleProperty(\"none\").map { true }"
+        val throwing = "providers.provider<Boolean> { error(\"boom\") }"
+        for (broken in listOf("enabled = $absent", "enabled = $throwing", "requireOptInFile = $throwing")) {
+            setUpPublishingProject()
+            val settings = File(projectDir, "settings.gradle.kts")
+            settings.appendText("\nbuildhound { localBuilds { $broken } }\n")
+            seedMarker("seeded-dead")
+            repeat(2) { // store, then reuse
+                val result = runner("hello").build()
+                assertEquals(TaskOutcome.SUCCESS, result.task(":hello")?.outcome)
+                assertTrue(File(projectDir, "build/buildhound/build-payload.json").delete(), "payload written")
+            }
+            assertTrue(received.isEmpty(), "$broken: $received")
+        }
     }
 
     @Test
