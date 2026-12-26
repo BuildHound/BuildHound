@@ -20,17 +20,13 @@ import org.gradle.internal.operations.OperationStartEvent
  * each op back to its enclosing task and merging into the current-build [Accumulator]. Every
  * `finished`/`started` body is `runCatching`-guarded and every uncertain getter goes through
  * reflection, so a Gradle-version mismatch degrades a field to "unknown" and never throws — the
- * listener can never fail the build (spec §3.1). Cache keys are salted here (execution-time, [rootDir]
- * available) so the collector only assembles.
+ * listener can never fail the build (spec §3.1). Cache keys stay raw and in memory here; the
+ * collector hashes them with the finishing build's own salt (plan 119), because this listener outlives
+ * the build that registered it and sees other projects too.
  */
-class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationListener {
+class BuildOperationAdapter : BuildOperationListener {
 
     private val state = InternalAdaptersState
-
-    init {
-        // The project root for scrubbing caching-disabled free text (§3.7); stable per daemon.
-        state.setProjectRoot(rootDir.path)
-    }
 
     override fun started(descriptor: BuildOperationDescriptor, event: OperationStartEvent) {
         // The build boundary comes before any toggle; it also opens capture on a CC hit (plan 075).
@@ -82,8 +78,7 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
             when {
                 result is SnapshotTaskInputsBuildOperationType.Result -> {
                     val path = acc.taskPathFor(opId) ?: return
-                    val salted = SaltHasher.hash(saltOrNull(), result.hashBytes)
-                    if (salted != null) acc.forPath(path).cacheKeyRaw = result.hashBytes
+                    result.hashBytes?.let { acc.forPath(path).cacheKeyRaw = it }
                 }
                 isType(result, "org.gradle.operations.execution.ExecuteWorkBuildOperationType\$Result") -> {
                     val path = acc.taskPathFor(opId) ?: return
@@ -130,15 +125,6 @@ class BuildOperationAdapter(private val rootDir: java.io.File) : BuildOperationL
     private fun isRootBuild(descriptor: BuildOperationDescriptor): Boolean =
         descriptor.parentId == null &&
             runCatching { descriptor.details?.let { isType(it, RUN_BUILD_DETAILS_TYPE) } }.getOrNull() == true
-
-    private fun saltOrNull(): ByteArray? {
-        state.salt()?.let { return it }
-        val fresh = runCatching {
-            SaltHasher.readOrCreateSalt(java.io.File(rootDir, ".gradle/buildhound/internal-adapters.salt"))
-        }.getOrNull()
-        state.setSalt(fresh)
-        return fresh
-    }
 
     /**
      * Cache-transfer timings (plan 067): a load op's wall time (`event.endTime - event.startTime`) and

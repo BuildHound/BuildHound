@@ -255,6 +255,7 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
             // build must also discard what a listener left by an earlier opted-in build captured, or
             // a later enabled build would emit it. Module state only; links no internal Gradle type.
             InternalAdaptersState.settleBuild(
+                projectRoot = parameters.rootDir.orNull,
                 collectCacheOrigins = parameters.collectCacheOrigins.getOrElse(false),
                 collectDeprecations = parameters.collectDeprecations.getOrElse(false),
                 collectLogWarnings = parameters.collectLogWarnings.getOrElse(false),

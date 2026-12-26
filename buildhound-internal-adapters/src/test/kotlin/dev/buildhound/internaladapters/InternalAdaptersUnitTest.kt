@@ -18,9 +18,13 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonElement
 import org.gradle.api.logging.LogLevel
 import org.gradle.internal.logging.events.LogEvent
+import org.junit.jupiter.api.io.TempDir
 
 /** Gradle-free logic of the internal-adapters module (plan 038): classifier, gate, caps, salt, model. */
 class InternalAdaptersUnitTest {
+
+    @field:TempDir
+    lateinit var projects: File
 
     @Test
     fun `origin classification follows local greater than remote greater than store greater than miss`() {
@@ -157,8 +161,8 @@ class InternalAdaptersUnitTest {
             addLoadMs(15)
             addTransferBytes(8192)
         }
-        InternalAdaptersState.configure(perFile = false, gradle = "9.0.0", root = null, edges = emptyMap())
-        InternalAdaptersState.settleBuild(collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false)
+        InternalAdaptersState.configure(perFile = false, gradle = "9.0.0", edges = emptyMap())
+        settle(cacheOrigins = true)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -180,9 +184,8 @@ class InternalAdaptersUnitTest {
             originExecutionTimeMs = 500
         }
         capturing().forPath(":app:test").apply { executed = true }
-        InternalAdaptersState.setSalt(ByteArray(32) { 9 })
-        InternalAdaptersState.configure(perFile = false, gradle = "8.14.3", root = null, edges = mapOf(":app:test" to listOf(":app:compileJava")))
-        InternalAdaptersState.settleBuild(collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false)
+        InternalAdaptersState.configure(perFile = false, gradle = "8.14.3", edges = mapOf(":app:test" to listOf(":app:compileJava")))
+        settle(cacheOrigins = true, root = projects)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -196,7 +199,7 @@ class InternalAdaptersUnitTest {
         assertEquals(500, payload.avoidedMs, "avoidedMs = origin execution time of the cache-hit task")
         assertEquals(mapOf(":app:test" to listOf(":app:compileJava")), payload.dependencyEdges)
 
-        // Read once: neither per-task capture nor edges reach another build (salt persists per daemon).
+        // Read once: neither per-task capture nor edges reach another build.
         assertNull(InternalAdaptersCollector().contribute(ctx))
     }
 
@@ -206,8 +209,7 @@ class InternalAdaptersUnitTest {
         // Simulate a config-cache hit: the listener captured this build's tasks, but the whenReady
         // edge walk never ran (config skipped) — so the accumulator's edges stay empty.
         capturing().forPath(":app:compileJava").apply { executed = true }
-        InternalAdaptersState.setSalt(ByteArray(32) { 1 })
-        InternalAdaptersState.settleBuild(collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false)
+        settle(cacheOrigins = true)
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -223,7 +225,7 @@ class InternalAdaptersUnitTest {
         InternalAdaptersState.resetForTest()
         assertFalse(InternalAdaptersState.collectCacheOrigins(), "off by default")
         InternalAdaptersState.configure(
-            perFile = false, gradle = "9.6.1", root = "/proj", edges = emptyMap(),
+            perFile = false, gradle = "9.6.1", edges = emptyMap(),
             collectCacheOrigins = true,
         )
         assertTrue(InternalAdaptersState.collectCacheOrigins(), "configure() turns it on")
@@ -240,8 +242,10 @@ class InternalAdaptersUnitTest {
         val root = "/home/ci/agent/work/project"
         capturing().addDeprecation("The foo API is deprecated at $root/src/Build.kt token=abc123XYZ456")
         capturing().addLogWarning("something odd at /home/secret/creds.txt")
-        InternalAdaptersState.configure(perFile = false, gradle = "9.6.1", root = root, edges = emptyMap())
-        InternalAdaptersState.settleBuild(collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = true)
+        InternalAdaptersState.configure(perFile = false, gradle = "9.6.1", edges = emptyMap())
+        InternalAdaptersState.settleBuild(
+            projectRoot = root, collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = true,
+        )
 
         val ctx = ExtensionContributionContext(projectKey = "p", mode = BuildMode.CI, tasks = emptyList())
         val json = InternalAdaptersCollector().contribute(ctx) ?: error("expected a contribution")
@@ -261,13 +265,11 @@ class InternalAdaptersUnitTest {
         InternalAdaptersState.resetForTest()
         // Store build: whenReady runs, configure() sets the toggles.
         InternalAdaptersState.configure(
-            perFile = false, gradle = "9.6.1", root = "/proj", edges = emptyMap(),
+            perFile = false, gradle = "9.6.1", edges = emptyMap(),
             collectDeprecations = true, collectLogWarnings = true,
         )
         val settle = {
-            InternalAdaptersState.settleBuild(
-                collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = true,
-            )
+            settle(cacheOrigins = false, deprecations = true, logWarnings = true)
         }
         settle()
         InternalAdaptersState.buildFinished()
@@ -309,7 +311,6 @@ class InternalAdaptersUnitTest {
         InternalAdaptersState.configure(
             perFile = false,
             gradle = "9.6.1",
-            root = null,
             edges = mapOf(":a" to listOf(":b")),
             collectCacheOrigins = true,
             collectDeprecations = true,
@@ -331,9 +332,7 @@ class InternalAdaptersUnitTest {
     fun `settling an all-off build discards every stream and turns capture off`() {
         captureEveryStream()
 
-        InternalAdaptersState.settleBuild(
-            collectCacheOrigins = false, collectDeprecations = false, collectLogWarnings = false,
-        )
+        settle(cacheOrigins = false, deprecations = false, logWarnings = false)
 
         assertEquals(null, contributed(), "an all-off build emits no extension")
         assertEquals(false, InternalAdaptersState.collectCacheOrigins())
@@ -344,9 +343,7 @@ class InternalAdaptersUnitTest {
     @Test
     fun `settling keeps only the enabled stream and its own drop count`() {
         captureEveryStream()
-        InternalAdaptersState.settleBuild(
-            collectCacheOrigins = false, collectDeprecations = true, collectLogWarnings = false,
-        )
+        settle(cacheOrigins = false, deprecations = true, logWarnings = false)
         val deprecationsOnly = contributed() ?: error("expected a contribution")
         assertEquals(Caps.MAX_WARNINGS, deprecationsOnly.deprecations.size)
         assertEquals(2, deprecationsOnly.droppedWarnings, "drops of the discarded stream are not reported")
@@ -354,9 +351,7 @@ class InternalAdaptersUnitTest {
         assertTrue(deprecationsOnly.tasks.isEmpty() && deprecationsOnly.dependencyEdges.isEmpty())
 
         captureEveryStream()
-        InternalAdaptersState.settleBuild(
-            collectCacheOrigins = true, collectDeprecations = false, collectLogWarnings = false,
-        )
+        settle(cacheOrigins = true, deprecations = false, logWarnings = false)
         val originsOnly = contributed() ?: error("expected a contribution")
         assertEquals(1, originsOnly.tasks.size)
         assertEquals(mapOf(":a" to listOf(":b")), originsOnly.dependencyEdges)
@@ -364,9 +359,62 @@ class InternalAdaptersUnitTest {
         assertEquals(0, originsOnly.droppedWarnings)
     }
 
-    private fun settle(on: Boolean) = InternalAdaptersState.settleBuild(
-        collectCacheOrigins = on, collectDeprecations = on, collectLogWarnings = on,
-    )
+    private fun settle(on: Boolean) = settle(cacheOrigins = on, deprecations = on, logWarnings = on)
+
+    private fun settle(
+        cacheOrigins: Boolean = false,
+        deprecations: Boolean = false,
+        logWarnings: Boolean = false,
+        root: File? = null,
+    ) = InternalAdaptersState.settleBuild(root?.path, cacheOrigins, deprecations, logWarnings)
+
+    /** One daemon serves several projects; `configure` does not run on a CC hit (plan 119). */
+    @Test
+    fun `each build is hashed and scrubbed with its own project root`() {
+        captureEveryStream()
+        val key = byteArrayOf(1, 2, 3)
+        val hashes = listOf("one", "two", "one").map { name ->
+            val root = File(projects, name).apply { mkdirs() }
+            InternalAdaptersState.buildStarted()
+            capturing().forPath(":a").apply {
+                cacheKeyRaw = key
+                cachingDisabledReason = "input $root/a.txt"
+            }
+            capturing().addLogWarning("see $root/b.txt")
+            settle(cacheOrigins = true, logWarnings = true, root = root)
+            val payload = contributed() ?: error("expected a contribution")
+            InternalAdaptersState.buildFinished()
+
+            assertEquals("input a.txt", payload.tasks.single().cachingDisabledReason)
+            assertEquals(listOf("see b.txt"), payload.logWarnings)
+            val ownSalt = File(root, SaltHasher.SALT_PATH).readBytes()
+            payload.tasks.single().cacheKey.also { assertEquals(SaltHasher.hash(ownSalt, key), it) }
+        }
+        assertEquals(hashes[0], hashes[2], "stable within a project")
+        assertNotEquals(hashes[0], hashes[1], "not comparable across projects")
+        assertNull(InternalAdaptersState.projectRoot(), "the root does not outlive its build")
+    }
+
+    @Test
+    fun `without a project root no key is hashed and no path survives`() {
+        captureEveryStream()
+        capturing().forPath(":a").apply {
+            cacheKeyRaw = byteArrayOf(1)
+            cachingDisabledReason = "input /home/ci/project/a.txt"
+        }
+        settle(cacheOrigins = true)
+        val task = contributed()?.tasks?.single() ?: error("expected a contribution")
+        assertNull(task.cacheKey)
+        assertEquals("input <path>", task.cachingDisabledReason)
+    }
+
+    @Test
+    fun `a warnings-only build creates no salt file`() {
+        captureEveryStream()
+        settle(deprecations = true, logWarnings = true, root = projects)
+        assertNotNull(contributed())
+        assertFalse(File(projects, SaltHasher.SALT_PATH).exists())
+    }
 
     @Test
     fun `a callback still in flight when the build settles reaches no payload`() {

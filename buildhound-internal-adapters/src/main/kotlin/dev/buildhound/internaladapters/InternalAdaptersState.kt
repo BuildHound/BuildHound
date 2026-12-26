@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicReference
  * settles the build ([settleBuild]), or at the end of the root operation if it never did ([buildFinished]).
  * While closed, [capturing] is null and the listeners drop what they see.
  *
- * The salt, Gradle version, project root and per-file opt-in are daemon-static and persist into a CC hit.
+ * The Gradle version and per-file opt-in are daemon-static and persist into a CC hit. The project root is
+ * the settled build's own (plan 119): one daemon serves several projects.
  * The dependency edges belong to one build, so a CC hit has none.
  */
 @Suppress("TooManyFunctions") // Cohesive daemon-state facade; splitting it would fragment invariants.
@@ -38,7 +39,6 @@ object InternalAdaptersState {
     private val collectDeprecations = AtomicBoolean(false)
     private val collectLogWarnings = AtomicBoolean(false)
     private val gradleVersion = AtomicReference("unknown")
-    private val salt = AtomicReference<ByteArray?>(null)
     private val projectRoot = AtomicReference<String?>(null)
 
     /** True exactly once per daemon — the caller then registers the build-operation listener. */
@@ -65,7 +65,7 @@ object InternalAdaptersState {
     fun collectLogWarnings(): Boolean = collectLogWarnings.get()
 
     /**
-     * Config-time facts. `perFile`/`gradle`/`projectRoot` are stable per daemon, so they persist
+     * Config-time facts. `perFile`/`gradle` are stable per daemon, so they persist
      * across CC hits (they don't change). The **dependency edges are build-specific**, so they are
      * written into the *current build's accumulator*, not a daemon-static field: on a CC hit the
      * `whenReady` walk does not run, so the accumulator's edges stay empty and `criticalPathMs`
@@ -74,7 +74,6 @@ object InternalAdaptersState {
     fun configure(
         perFile: Boolean,
         gradle: String,
-        root: String?,
         edges: Map<String, List<String>>,
         collectCacheOrigins: Boolean = false,
         collectDeprecations: Boolean = false,
@@ -88,7 +87,6 @@ object InternalAdaptersState {
         this.collectDeprecations.set(collectDeprecations)
         this.collectLogWarnings.set(collectLogWarnings)
         gradleVersion.set(gradle)
-        if (root != null) projectRoot.set(root)
         // Already open when the listener saw this build start. The build that registers the listener
         // is past that point, so it opens here.
         current.updateAndGet { it ?: Accumulator() }?.edges = edges
@@ -107,6 +105,7 @@ object InternalAdaptersState {
      */
     fun buildFinished() {
         current.set(null)
+        projectRoot.set(null)
         settled.set(null) // still here only if the finalizer failed before the collector ran
         if (!settledThisBuild.get()) {
             collectCacheOrigins.set(false)
@@ -125,7 +124,13 @@ object InternalAdaptersState {
      * enabled. A listener callback still in flight can finish updating a task row this build already
      * has; it cannot add a row, reach a stream this build did not enable, or reach the next build.
      */
-    fun settleBuild(collectCacheOrigins: Boolean, collectDeprecations: Boolean, collectLogWarnings: Boolean) {
+    fun settleBuild(
+        projectRoot: String?,
+        collectCacheOrigins: Boolean,
+        collectDeprecations: Boolean,
+        collectLogWarnings: Boolean,
+    ) {
+        this.projectRoot.set(projectRoot)
         this.collectCacheOrigins.set(collectCacheOrigins)
         this.collectDeprecations.set(collectDeprecations)
         this.collectLogWarnings.set(collectLogWarnings)
@@ -139,13 +144,8 @@ object InternalAdaptersState {
         )
     }
 
-    fun setProjectRoot(root: String?) = projectRoot.set(root)
-
+    /** The settled build's root directory: scrubs its free text and locates its salt (plan 119). */
     fun projectRoot(): String? = projectRoot.get()
-
-    fun setSalt(bytes: ByteArray?) = salt.set(bytes)
-
-    fun salt(): ByteArray? = salt.get()
 
     fun perFileHashes(): Boolean = perFileHashes.get()
 
@@ -173,7 +173,6 @@ object InternalAdaptersState {
         collectDeprecations.set(false)
         collectLogWarnings.set(false)
         gradleVersion.set("unknown")
-        salt.set(null)
         projectRoot.set(null)
     }
 }
