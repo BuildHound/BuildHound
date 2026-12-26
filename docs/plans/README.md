@@ -77,6 +77,8 @@ Open — plugin, commons, server:
 - [114](114-ci-and-local-build-performance.md) — optimize CI pipeline and local build performance
   (mocked retry sleeps, warm GUH / selective TestKit daemon reuse, concurrency safeguards +
   `maxParallelForks`, JDK 21 pre-install, 8-vCPU floor runner). Open until local + CI validation pass.
+- [117](117-zulu-jdk-26.md) — build with Azul Zulu instead of Eclipse Temurin in CI and in the JDK 26
+  toolchain pin. Open until CI has executed the tests on Zulu on every platform.
 
 Open — site and Dokploy delivery (081–087, 096; each predates the CI-recovery track below, which
 corrected parts of them):
