@@ -59,16 +59,24 @@ internal class PayloadUploader(
         spool(buildId, gzip(payloadJson.encodeToByteArray()))
     }
 
-    fun uploadOrSpool(buildId: String, payloadJson: String) {
+    /** What became of a payload. Only [LOST] leaves no copy that a later build retries or should drop. */
+    enum class Result { SENT, SPOOLED, REJECTED, LOST }
+
+    fun uploadOrSpool(buildId: String, payloadJson: String): Result {
         val body = gzip(payloadJson.encodeToByteArray())
-        when (val outcome = post(body)) {
-            Outcome.Sent -> logger.lifecycle("[buildhound] payload uploaded ({} bytes gzip)", body.size)
-            Outcome.Unreachable -> spool(buildId, body)
-            is Outcome.Rejected ->
+        return when (val outcome = post(body)) {
+            Outcome.Sent -> {
+                logger.lifecycle("[buildhound] payload uploaded ({} bytes gzip)", body.size)
+                Result.SENT
+            }
+            Outcome.Unreachable -> if (spool(buildId, body)) Result.SPOOLED else Result.LOST
+            is Outcome.Rejected -> {
                 logger.warn(
                     "[buildhound] server rejected the payload (HTTP {}) — dropped, check token/config",
                     outcome.status,
                 )
+                Result.REJECTED
+            }
         }
     }
 
@@ -130,7 +138,8 @@ internal class PayloadUploader(
         logger.info("[buildhound] upload attempt failed: {}", it::class.java.simpleName)
     }.getOrDefault(Outcome.Unreachable)
 
-    private fun spool(buildId: String, gzipBody: ByteArray) {
+    /** False when the payload could not be written. */
+    private fun spool(buildId: String, gzipBody: ByteArray): Boolean =
         runCatching {
             spoolDir.mkdirs()
             File(spoolDir, "$buildId.json.gz").writeBytes(gzipBody)
@@ -141,8 +150,7 @@ internal class PayloadUploader(
             )
         }.onFailure {
             logger.warn("[buildhound] upload failed and spooling failed: {}", it::class.java.simpleName)
-        }
-    }
+        }.isSuccess
 
     /** The spool must never grow unbounded on a long-dead server. */
     private fun trimSpool(maxFiles: Int = 20) {

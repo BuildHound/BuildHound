@@ -16,6 +16,10 @@ import kotlinx.serialization.Serializable
  * expected-build check (plan 028) carries authoritative CI correlation for that case instead, and a
  * local build has no CI context anyway. `mode` is resolved with no CI context, so an `AUTO` build
  * reconciled by marker is labeled `LOCAL` (the connector upgrades genuine CI cases).
+ *
+ * [localUploadAllowed] records whether a local build could be published by its own configuration and
+ * consent when it ran (plan 110), so that a later opt-in cannot publish it. Null in markers of older
+ * plugin versions.
  */
 @Serializable
 data class StartMarker(
@@ -24,4 +28,5 @@ data class StartMarker(
     val mode: BuildMode,
     val projectKey: String? = null,
     val requestedTasks: List<String> = emptyList(),
+    val localUploadAllowed: Boolean? = null,
 )

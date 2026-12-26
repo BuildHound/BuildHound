@@ -211,6 +211,10 @@ constructor(
                             projectKey = settings.rootProject.name,
                             requestedTasks = settings.startParameter.taskNames.toList(),
                             mode = markerMode,
+                            localBuildsEnabled = extension.localBuilds.enabled.getOrElse(true),
+                            requireOptInFile = extension.localBuilds.requireOptInFile.getOrElse(true),
+                            optInFile =
+                                settings.providers.gradleProperty("buildhound.optin.file").orNull,
                         )
                     }
                 )
