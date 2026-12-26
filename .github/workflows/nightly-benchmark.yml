@@ -118,7 +118,7 @@ jobs:
       # SDK via ANDROID_HOME / ANDROID_SDK_ROOT.
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: |
             26
             21

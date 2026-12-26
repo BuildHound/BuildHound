@@ -395,7 +395,7 @@ jobs:
 
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: 26
 
       # Local action reference: `./<path>` resolves against the checkout, so this exercises the

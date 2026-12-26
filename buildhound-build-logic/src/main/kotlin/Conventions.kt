@@ -22,13 +22,14 @@ internal val Project.catalog
  * JDK 26 compiles the code while bytecode and API stay on Java 21 (plan 011), or 25 for the server
  * (plan 111). `buildhound.toolchain`
  * overrides the compiler JDK. The vendor is only pinned on the default path, so any locally
- * installed JDK can serve an override.
+ * installed JDK can serve an override. It must match the `distribution` CI installs, or Gradle
+ * ignores that JDK and downloads another (plan 117).
  */
 internal fun Project.buildhoundToolchain(kotlin: KotlinProjectExtension) {
     val version = providers.gradleProperty("buildhound.toolchain").orNull?.toIntOrNull() ?: 26
     kotlin.jvmToolchain {
         languageVersion.set(JavaLanguageVersion.of(version))
-        if (version == 26) vendor.set(JvmVendorSpec.ADOPTIUM)
+        if (version == 26) vendor.set(JvmVendorSpec.AZUL)
     }
 }
 
