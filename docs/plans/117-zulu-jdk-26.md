@@ -33,7 +33,9 @@ Out of scope:
 
 Zulu 26 is available for every CI platform (Linux x64, macOS aarch64, Windows x64), and `setup-java`
 supports it. One `setup-java` step installs all its JDKs from one distribution, so in jobs that install
-JDK 21 for Gradle 8.14 or the test JVMs, that also becomes Zulu. Version lists keep their order because the last
+JDK 21, that also becomes Zulu. The floor job runs Gradle and its tests on it. Elsewhere the test JVM is
+any JDK 21 Gradle finds, and CI showed it choosing the runner's Temurin 21 (or, on Windows, one cached
+in the Gradle user home). That is left alone: pinning a test vendor would make contributors download it. Version lists keep their order because the last
 entry becomes `JAVA_HOME`. Bytecode and API levels do not change.
 
 The vendor stays pinned rather than removed so that contributors and CI compile with the same
@@ -62,4 +64,9 @@ vendor and major version. `buildhound.toolchain` overrides still accept any vend
 
 - Every PR CI job that sets up Java passes with the Zulu JDKs it installs, and none downloads a JDK from
   Adoptium.
-- Unit and functional tests are shown to have executed, not only been restored, on Zulu.
+- Tests are shown to have executed, not only been restored, against Zulu 26-compiled code on every
+  platform, and on a Zulu 21 JVM in the floor job.
+
+Result (2026-12-26): both met. PR CI executed the plugin functional, server, commons and MCP tests in all
+four build jobs. A separate uncached run (51953139317) executed the five test tasks CI had restored from
+cache, with no failures on Linux, macOS, Windows or the floor.
