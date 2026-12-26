@@ -26,7 +26,8 @@ The Flow finalizer already carries the root directory as a parameter replayed fr
 configuration-cache entry. `InternalAdaptersState.settleBuild` takes it next to the toggles, and the
 collector uses that root for scrubbing and to read the salt.
 
-- `settleBuild(projectRoot, …)` stores the root for this build. A null root means no root: no salt, so
+- `settleBuild(projectRoot, …)` hands the root over together with the settled rows, so it lives exactly as
+  long as they do. A build with every toggle off hands over nothing. A null root means no root: no salt, so
   no hashes, and paths are fully redacted.
 - The listener keeps raw keys in memory without touching the salt. `InternalAdaptersCollector` hashes
   them, as it already does, with the salt read from `<root>/.gradle/buildhound/internal-adapters.salt`.

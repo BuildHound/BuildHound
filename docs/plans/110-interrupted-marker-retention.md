@@ -260,9 +260,13 @@ the code before it was accepted.
   start time and `INTERRUPTED` outcome match the marker, and it is scrubbed again. Anything else is
   synthesized from the marker. Files over 1 MiB count as corrupt.
 - **Upload result.** `uploadOrSpool` reports whether the payload was sent, spooled, rejected or lost.
-  A lost payload keeps its marker. A rejected one is dropped, as for any build.
+  A lost payload keeps its marker, also one from an older plugin version: today's configuration allowed
+  it, and it is judged again next time. A rejected one is dropped, as for any build.
 - **Stop when unreachable.** After the first marker that could not be sent, the remaining ones wait for
-  the next build.
+  the next build. That build also leaves the spool alone, since it holds the payload that just failed.
+- **Unreadable consent.** If `localBuilds.enabled` or `requireOptInFile` is wired to a provider that is
+  absent or throws, local builds do not publish. A throw used to fail the build when Gradle stored the
+  configuration-cache entry.
 - **Future start times.** A marker dated more than a day ahead is pruned.
 
 ### 8.3 Accepted

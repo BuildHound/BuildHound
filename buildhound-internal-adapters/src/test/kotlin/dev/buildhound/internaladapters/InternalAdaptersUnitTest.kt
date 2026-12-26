@@ -334,6 +334,8 @@ class InternalAdaptersUnitTest {
 
         settle(cacheOrigins = false, deprecations = false, logWarnings = false)
 
+        // Also covers a daemon without the listener, where nothing would clear it at the build's end.
+        assertNull(InternalAdaptersState.takeSettled(), "nothing is handed over or kept")
         assertEquals(null, contributed(), "an all-off build emits no extension")
         assertEquals(false, InternalAdaptersState.collectCacheOrigins())
         assertEquals(false, InternalAdaptersState.collectDeprecations())
@@ -392,7 +394,6 @@ class InternalAdaptersUnitTest {
         }
         assertEquals(hashes[0], hashes[2], "stable within a project")
         assertNotEquals(hashes[0], hashes[1], "not comparable across projects")
-        assertNull(InternalAdaptersState.projectRoot(), "the root does not outlive its build")
     }
 
     @Test

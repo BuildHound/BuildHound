@@ -19,8 +19,8 @@ import java.util.concurrent.atomic.AtomicReference
  * settles the build ([settleBuild]), or at the end of the root operation if it never did ([buildFinished]).
  * While closed, [capturing] is null and the listeners drop what they see.
  *
- * The Gradle version and per-file opt-in are daemon-static and persist into a CC hit. The project root is
- * the settled build's own (plan 119): one daemon serves several projects.
+ * The Gradle version and per-file opt-in are daemon-static and persist into a CC hit. The project root
+ * travels with the settled rows (plan 119): one daemon serves several projects.
  * The dependency edges belong to one build, so a CC hit has none.
  */
 @Suppress("TooManyFunctions") // Cohesive daemon-state facade; splitting it would fragment invariants.
@@ -39,7 +39,6 @@ object InternalAdaptersState {
     private val collectDeprecations = AtomicBoolean(false)
     private val collectLogWarnings = AtomicBoolean(false)
     private val gradleVersion = AtomicReference("unknown")
-    private val projectRoot = AtomicReference<String?>(null)
 
     /** True exactly once per daemon — the caller then registers the build-operation listener. */
     fun claimRegistration(): Boolean = registered.compareAndSet(false, true)
@@ -105,7 +104,6 @@ object InternalAdaptersState {
      */
     fun buildFinished() {
         current.set(null)
-        projectRoot.set(null)
         settled.set(null) // still here only if the finalizer failed before the collector ran
         if (!settledThisBuild.get()) {
             collectCacheOrigins.set(false)
@@ -130,22 +128,23 @@ object InternalAdaptersState {
         collectDeprecations: Boolean,
         collectLogWarnings: Boolean,
     ) {
-        this.projectRoot.set(projectRoot)
         this.collectCacheOrigins.set(collectCacheOrigins)
         this.collectDeprecations.set(collectDeprecations)
         this.collectLogWarnings.set(collectLogWarnings)
         settledThisBuild.set(true)
+        val captured = current.getAndSet(null)
+        val anyEnabled = collectCacheOrigins || collectDeprecations || collectLogWarnings
+        // With everything off there is nothing to hand over, and on a daemon that never registered the
+        // listener no [buildFinished] would clear it.
         settled.set(
-            current.getAndSet(null)?.consented(
+            captured?.takeIf { anyEnabled }?.consented(
+                projectRoot = projectRoot,
                 cacheOrigins = collectCacheOrigins,
                 deprecations = collectDeprecations,
                 logWarnings = collectLogWarnings,
             )
         )
     }
-
-    /** The settled build's root directory: scrubs its free text and locates its salt (plan 119). */
-    fun projectRoot(): String? = projectRoot.get()
 
     fun perFileHashes(): Boolean = perFileHashes.get()
 
@@ -173,7 +172,6 @@ object InternalAdaptersState {
         collectDeprecations.set(false)
         collectLogWarnings.set(false)
         gradleVersion.set("unknown")
-        projectRoot.set(null)
     }
 }
 
@@ -191,6 +189,9 @@ class Accumulator {
 
     /** This build's dependency graph (set by the config-time `whenReady` walk); empty on a CC hit. */
     @Volatile var edges: Map<String, List<String>> = emptyMap()
+
+    /** Set when the build settles: its root scrubs the free text and locates the salt (plan 119). */
+    @Volatile var projectRoot: String? = null
 
     /**
      * Captured warnings (plan 044), each a **deduped set** — the same deprecation fires once per call
@@ -217,9 +218,15 @@ class Accumulator {
      * shared. See [InternalAdaptersState.settleBuild]. The op-correlation maps are left out because
      * only the listener needs them.
      */
-    fun consented(cacheOrigins: Boolean, deprecations: Boolean, logWarnings: Boolean): Accumulator {
+    fun consented(
+        projectRoot: String?,
+        cacheOrigins: Boolean,
+        deprecations: Boolean,
+        logWarnings: Boolean,
+    ): Accumulator {
         val source = this
         return Accumulator().apply {
+            this.projectRoot = projectRoot
             if (cacheOrigins) {
                 byPath.putAll(source.byPath)
                 edges = source.edges

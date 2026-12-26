@@ -309,7 +309,7 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
             // Lost-build reconciliation (plan 033): before this build's own payload, delete this
             // build's marker (it finalized → not interrupted) and synthesize+route an INTERRUPTED
             // build for any *other* stale marker in `started/`. Best-effort; never fails the build.
-            reconcileStartMarkers(parameters, ownBuildId = collector.buildId)
+            val serverReachable = reconcileStartMarkers(parameters, ownBuildId = collector.buildId)
             val ccState =
                 configurationCacheState(
                     parameters.configurationCacheRequested.getOrElse(false),
@@ -651,7 +651,7 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
                     enabled = true, // enabled/disabled already short-circuited above
                     serverUrl = parameters.serverUrl.orNull,
                     mode = mode,
-                    localBuildsEnabled = parameters.localBuildsEnabled.getOrElse(true),
+                    localBuildsEnabled = parameters.localBuildsEnabled.getOrElse(false),
                     requireOptInFile = parameters.requireOptInFile.getOrElse(true),
                     optInFileExists = optInMarkerExists(parameters.optInFile.orNull),
                 )
@@ -678,7 +678,9 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
                                     "[buildhound] upload deferred (uploadInBackground): spooled for the next build"
                                 )
                             } else {
-                                uploader.drainSpool()
+                                // A lost build's upload just failed, and it is now in the spool: do not
+                                // spend a second timeout on it.
+                                if (serverReachable) uploader.drainSpool()
                                 uploader.uploadOrSpool(payload.buildId, json)
                             }
                         }
@@ -703,8 +705,13 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
      * build. Bounded + TTL-pruned via [MarkerReconciler] so a dead server can't grow the dir.
      * Wholly best-effort: the outer body and each marker are guarded, so nothing here can fail or
      * hang the build. A corrupt marker is deleted (it can never parse) rather than retried forever.
+     *
+     * @return false when an upload attempt found the server unreachable.
      */
-    private fun reconcileStartMarkers(parameters: Parameters, ownBuildId: String) {
+    private fun reconcileStartMarkers(parameters: Parameters, ownBuildId: String): Boolean {
+        // Each attempt on a server that does not answer costs a full timeout, so after the first
+        // one the remaining markers wait for the next build.
+        var reachable = true
         runCatching {
             val startedDir = File(parameters.outputDir.get(), "started")
             // Own marker first, unconditionally — even if the scan below finds nothing.
@@ -736,9 +743,6 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
             val plan =
                 MarkerReconciler.plan(found.map { it.second }, nowMs = System.currentTimeMillis())
             for (buildId in plan.prune) runCatching { byId[buildId]?.delete() }
-            // Each attempt on a server that does not answer costs a full timeout, so after the first
-            // one the remaining markers wait for the next build.
-            var reachable = true
             for (marker in plan.reconcile) {
                 if (!reachable) break
                 runCatching {
@@ -777,6 +781,7 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
                     it.message,
                 )
             }
+        return reachable
     }
 
     /** The lost build's payload: its local mirror if there is one, otherwise made from [marker] and written. */
@@ -846,7 +851,7 @@ class TelemetryFinalizerAction : FlowAction<TelemetryFinalizerAction.Parameters>
                 enabled = true,
                 serverUrl = parameters.serverUrl.orNull,
                 mode = marker.mode,
-                localBuildsEnabled = parameters.localBuildsEnabled.getOrElse(true),
+                localBuildsEnabled = parameters.localBuildsEnabled.getOrElse(false),
                 requireOptInFile = parameters.requireOptInFile.getOrElse(true),
                 optInFileExists = optInMarkerExists(parameters.optInFile.orNull),
             )
