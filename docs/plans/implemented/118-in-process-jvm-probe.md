@@ -1,10 +1,12 @@
 # 118 — Read the process probe's JVM statistics in-process
 
+**Status: implemented; closed 2026-12-26.**
+
 ## 1. Source
 
-Plan [104](104-machine-specs-and-resource-usage.md) exit criterion 5 is recorded as failed: the
+Plan [104](../104-machine-specs-and-resource-usage.md) exit criterion 5 is recorded as failed: the
 reference runner measured a finalizer overhead of 591.5 ms against a 150 ms cap. Plan
-[106](implemented/106-overhead-harness-repair.md) §7 isolated the cause to the process probe (plan 029),
+[106](106-overhead-harness-repair.md) §7 isolated the cause to the process probe (plan 029),
 which starts `jps` once and then `jstat -gc`, `jstat -gccapacity`, `jinfo` and `ps` for every Gradle or
 Kotlin JVM on the machine. Three of those are themselves JVMs, so the cost grows with the number of
 live daemons.
@@ -85,3 +87,18 @@ scenario with 5 warm-ups and 12 measured builds per variant:
 
 The one-JVM "before" figure matches the 591.5 ms the reference runner recorded in plan 104. Only the
 `no_op` scenario was run; the other axes and the reference runner are still to be measured.
+
+## Closing evidence (2026-12-26)
+
+Merged in [PR #168](https://github.com/BuildHound/BuildHound/pull/168); CI passed on Linux, macOS, Windows and the Gradle 8.14 floor. CodeQL's `Analyze (java-kotlin)` failed only because it does not support Kotlin 2.5 yet, the gap the owner accepted in plan 113.
+
+1. Met, with one exception: `jinfo` still runs once for each other JVM the first time it is seen; after
+   that only `ps` runs. `ProcessProbeCollectorTest` pins this in
+   `with perf data, a build starts jinfo once per other JVM and then only ps`.
+2. Met: `matches jstat for an idle JVM` in `PerfDataJvmsTest`.
+3. Met: §7. The numbers predate the later hardening of the reader and were not measured again.
+4. Met: two rounds of both reviews, with findings fixed or accepted in the PR. The last small fixes were
+   tested but not reviewed again.
+
+The reference-runner measurement stays with [plan 104](../104-machine-specs-and-resource-usage.md),
+criterion 5.

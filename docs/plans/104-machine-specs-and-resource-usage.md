@@ -357,7 +357,7 @@ Default empty everywhere → nothing is collected unless the operator opts in.
    > measurement. The caps in `OverheadBudget.DEFAULT` remain uncalibrated and must not be widened to
    > make this green (`docs/overhead-budget.md`).
    >
-   > **Update (2026-12-25).** Plan [118](118-in-process-jvm-probe.md) removed the probe cost: the
+   > **Update (2026-12-25).** Plan [118](implemented/118-in-process-jvm-probe.md) removed the probe cost: the
    > finalizer axis measured 101 ms locally, inside its cap. The criterion stays open until the
    > `overhead-budget` job passes on the reference runner; the configuration and per-task axes may
    > still breach.

@@ -8,9 +8,8 @@ order. Numbering continues across directories — the next plan takes the next f
 
 Lifecycle: active plans live in this directory; once a plan's exit criteria are met and the
 work is merged, the file moves to [implemented/](implemented/) (`git mv`, same PR or a sweep).
-Plans 000–080 are implemented and live there, except [035](035-cc-miss-reason-capture.md),
-[037](037-test-quarantine-addon.md), and
-[075](075-internal-adapters-cc-hit-toggle-rehydration.md) below — including
+Plans 000–080 are implemented and live there, except [035](035-cc-miss-reason-capture.md) and
+[037](037-test-quarantine-addon.md) below — including
 [045](implemented/045-composite-task-dictionary.md), which was
 superseded/closed by [056](implemented/056-composite-build-logic-dictionary-priority.md) rather
 than shipping standalone, but whose own exit criteria were met by that work.
@@ -22,9 +21,8 @@ run, a deployed environment) or performed by the owner as met **only where some 
 the observation**. Two different files still claim number 092 — the Portal release plan below and
 [092-windows-guh-tempdir-locks](implemented/092-windows-guh-tempdir-locks.md) in `implemented/`.
 The collision is left as-is: both filenames are distinct, so nothing actually clashes.
-[109](109-nightly-benchmark-init-script-pickup.md) and
-[110](110-interrupted-marker-retention.md) landed after that pass; their entries below restate
-their own plans' outstanding criteria rather than an independent verification.
+[109](109-nightly-benchmark-init-script-pickup.md) landed after that pass; its entry below restates
+its own plan's outstanding criteria rather than an independent verification.
 
 Blocked — not implementable as specified:
 
@@ -35,9 +33,6 @@ Blocked — not implementable as specified:
 
 Open — plugin, commons, server:
 
-- [075](075-internal-adapters-cc-hit-toggle-rehydration.md) — limit each payload to the internal-adapters
-  streams that build enabled, also on a configuration-cache hit. Implemented; open until its PR has
-  passed CI and review.
 - [092](092-gradle-plugin-portal-release.md) — Gradle Plugin Portal release. Criteria 1 and 5
   (credentialed `publishPlugins --validate-only` at a fixed non-SNAPSHOT version; pre-approval
   and publish digests matching) are unrecorded, and no release tag exists. Its
@@ -57,9 +52,6 @@ Open — plugin, commons, server:
   The fix is in and the scheduled run of 2026-12-26 uploaded 72 payloads from all 20 cells without a
   failure. Criterion 4 still needs a dashboard read of production `#/benchmark` for seed ref
   `51928338289`.
-- [110](110-interrupted-marker-retention.md) — retain an interrupted build's marker until it can
-  publish. Criterion 6 is a §3 review round covering the plugin change, which the earlier 109 rounds
-  do not.
 
 - [112](112-simplify-ci-and-build.md) — simplify the CI setup, the Gradle build and duplicated
   code. Open until its PR's CI matrix has passed and the next label-qualified merge has gone
@@ -69,12 +61,6 @@ Open — plugin, commons, server:
   `maxParallelForks`, JDK 21 pre-install, 8-vCPU floor runner). Open until local + CI validation pass.
 - [117](117-zulu-jdk-26.md) — build with Azul Zulu instead of Eclipse Temurin in CI and in the JDK 26
   toolchain pin. CI validation passed; open until merged.
-
-- [118](118-in-process-jvm-probe.md) — read the process probe's JVM statistics in-process instead of
-  starting `jps`/`jstat`/`jinfo` per JVM. Open until its reviews pass; the reference-runner measurement
-  stays on 104.
-- [119](119-adapters-per-project-root.md) — hash and scrub internal-adapters data with the finishing
-  build's own salt and project root instead of the daemon's first. Open until its reviews pass.
 
 Open — site and Dokploy delivery (081–087, 096; each predates the CI-recovery track below, which
 corrected parts of them):

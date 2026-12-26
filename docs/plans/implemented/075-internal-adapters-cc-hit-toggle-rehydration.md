@@ -1,5 +1,7 @@
 # 075 — internal-adapters: re-establish toggle intent on a configuration-cache hit
 
+**Status: implemented; closed 2026-12-26.**
+
 ## 1. Source
 
 §3.2 security/privacy review of plan 074 (folding internal-adapters behind the central
@@ -116,3 +118,13 @@ sample is preferred over holding data without consent.
 `./gradlew build` green with the previously-`@Disabled` scenario test enabled and passing; the
 same-toggle-state CC-hit capture test still green. Spec §3.1 / architecture §7 updated to record the
 gap as closed. Two clean-context reviews (kotlin-gradle + mandatory §3.2) pass or findings are addressed.
+
+## Closing evidence (2026-12-26)
+
+Merged in [PR #168](https://github.com/BuildHound/BuildHound/pull/168); CI passed on Linux, macOS, Windows and the Gradle 8.14 floor. CodeQL's `Analyze (java-kotlin)` failed only because it does not support Kotlin 2.5 yet, the gap the owner accepted in plan 113.
+
+- The formerly disabled scenario runs and passes in `InternalAdaptersCaptureFunctionalTest`, as does
+  `capture survives a configuration-cache store then reuse (same toggle state)`.
+- Spec §3.1 and the architecture decision log record the gap as closed.
+- Both reviews ran twice; the PR lists the accepted limits. The last small fixes were tested but not
+  reviewed again.
