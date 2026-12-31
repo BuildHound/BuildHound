@@ -65,12 +65,14 @@ deployment evidence.
 
 ## Long-lived stack
 
-1. Label exactly one database node with `role=db` and set Dokploy
-   `BUILDHOUND_DB_NODE_ID` to that node's immutable Swarm ID, obtained with
-   `docker node ls --filter 'node.label=role=db' --format '{{.ID}}'`. From a Swarm manager,
-   export the same value and run `deploy/dokploy/verify-db-node.sh` before every deployment.
-   The preflight fails unless the label identifies exactly one Ready/Active node with that
-   ID; both Stack services also require the ID so relabelling cannot move PGDATA or backup
+1. Label the database node `role=db` and set Dokploy `BUILDHOUND_DB_NODE_ID` to its immutable
+   Swarm ID, obtained with
+   `docker node ls --filter 'node.label=role=db' --format '{{.ID}}'`. Production can use a
+   dedicated database node with another label: set `BUILDHOUND_DB_ROLE` to that role as well
+   (plan 120). Staging always uses `role=db`. From a Swarm manager, export the same values and
+   run `deploy/dokploy/verify-db-node.sh` before every deployment. The preflight fails unless
+   the node with that ID has the label and is Ready/Active. Both Stack services also require
+   the ID, so relabelling cannot move PGDATA or backup
    credentials. Label eligible application workers `role=staging` or `role=prod` for their
    environment and create the encrypted ingress network and PGDATA volume. Production also
    requires scoped external secrets; staging intentionally uses protected Dokploy environment

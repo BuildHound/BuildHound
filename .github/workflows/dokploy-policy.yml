@@ -58,6 +58,7 @@ jobs:
         run: |
           BUILDHOUND_APP_ROLE=staging deploy/dokploy/validate-stack.sh deploy/dokploy/staging-stack.yaml
           BUILDHOUND_APP_ROLE=prod deploy/dokploy/validate-stack.sh deploy/dokploy/stack.yaml
+          BUILDHOUND_DB_ROLE=db-prod BUILDHOUND_APP_ROLE=prod deploy/dokploy/validate-stack.sh deploy/dokploy/stack.yaml
           BUILDHOUND_APP_ROLE=staging deploy/dokploy/validate-stack.sh deploy/dokploy/site-stack.yaml
           BUILDHOUND_APP_ROLE=prod deploy/dokploy/validate-stack.sh deploy/dokploy/site-stack.yaml
       - name: Render trusted review Stack

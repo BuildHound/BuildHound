@@ -11,7 +11,7 @@ CHECK = ROOT / "deploy" / "dokploy" / "verify-db-node.sh"
 
 class DbNodePreflightTest(unittest.TestCase):
     def run_check(
-        self, node_output: str, node_id: str = "node-1"
+        self, node_output: str, node_id: str = "node-1", role: str = ""
     ) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             docker = Path(directory) / "docker"
@@ -19,7 +19,7 @@ class DbNodePreflightTest(unittest.TestCase):
                 "#!/bin/sh\n"
                 "[ \"$#\" -eq 6 ] && "
                 "[ \"$1\" = node ] && [ \"$2\" = ls ] && "
-                "[ \"$3\" = --filter ] && [ \"$4\" = node.label=role=db ] && "
+                "[ \"$3\" = --filter ] && [ \"$4\" = \"node.label=role=$MOCK_ROLE\" ] && "
                 "[ \"$5\" = --format ] && "
                 "[ \"$6\" = '{{.ID}}|{{.Status}}|{{.Availability}}' ] || exit 64\n"
                 "printf '%s' \"$MOCK_NODE_OUTPUT\"\n"
@@ -28,7 +28,11 @@ class DbNodePreflightTest(unittest.TestCase):
             environment = os.environ.copy()
             environment["PATH"] = f"{directory}:{environment['PATH']}"
             environment["MOCK_NODE_OUTPUT"] = node_output
+            environment["MOCK_ROLE"] = role or "db"
             environment["BUILDHOUND_DB_NODE_ID"] = node_id
+            environment.pop("BUILDHOUND_DB_ROLE", None)
+            if role:
+                environment["BUILDHOUND_DB_ROLE"] = role
             return subprocess.run(
                 ["sh", str(CHECK)],
                 env=environment,
@@ -37,29 +41,31 @@ class DbNodePreflightTest(unittest.TestCase):
                 text=True,
             )
 
-    def test_accepts_exactly_one_ready_active_db_node(self) -> None:
+    def test_accepts_the_configured_ready_active_node(self) -> None:
         result = self.run_check("node-1|Ready|Active\n")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("role=db on node-1", result.stdout)
 
-    def test_rejects_zero_or_multiple_labelled_nodes(self) -> None:
-        for output in ("", "node-1|Ready|Active\nnode-2|Ready|Active\n"):
+    def test_accepts_one_of_several_nodes_with_the_configured_role(self) -> None:
+        result = self.run_check(
+            "node-1|Ready|Active\nnode-2|Down|Active\n", role="db-prod"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("role=db-prod on node-1", result.stdout)
+
+    def test_rejects_a_node_without_the_label(self) -> None:
+        for output in ("", "node-2|Ready|Active\n", "node-10|Ready|Active\n"):
             with self.subTest(output=output):
                 result = self.run_check(output)
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn("expected exactly one", result.stderr)
+                self.assertIn("node-1 is not a Swarm node labelled role=db", result.stderr)
 
-    def test_rejects_an_ineligible_labelled_node(self) -> None:
+    def test_rejects_an_ineligible_node(self) -> None:
         for output in ("node-1|Down|Active\n", "node-1|Ready|Drain\n"):
             with self.subTest(output=output):
-                result = self.run_check(output)
+                result = self.run_check(output + "node-2|Ready|Active\n")
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn("0 eligible among 1 labelled", result.stderr)
-
-    def test_rejects_a_configured_node_id_mismatch(self) -> None:
-        result = self.run_check("node-1|Ready|Active\n", node_id="node-2")
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("role=db resolves to node node-1", result.stderr)
+                self.assertIn("expected Ready/Active", result.stderr)
 
 
 if __name__ == "__main__":
