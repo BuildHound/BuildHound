@@ -59,6 +59,8 @@ Open — plugin, commons, server:
 - [114](114-ci-and-local-build-performance.md) — optimize CI pipeline and local build performance
   (mocked retry sleeps, warm GUH / selective TestKit daemon reuse, concurrency safeguards +
   `maxParallelForks`, JDK 21 pre-install, 8-vCPU floor runner). Open until local + CI validation pass.
+- [120](120-production-database-node.md) — production database on a dedicated node. Open until the
+  database runs there and a backup from there has completed.
 - [117](117-zulu-jdk-26.md) — build with Azul Zulu instead of Eclipse Temurin in CI and in the JDK 26
   toolchain pin. CI validation passed; open until merged.
 
