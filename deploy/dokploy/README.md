@@ -66,9 +66,9 @@ deployment evidence.
 ## Long-lived stack
 
 1. Label the database node and set Dokploy `BUILDHOUND_DB_NODE_ID` to its immutable Swarm ID.
-   The label is `role=db`. A dedicated database server has `role=db-prod` (plans 120 and 121):
-   then also set `BUILDHOUND_DB_ROLE=db-prod`. Production uses `dokploy-db-1` and staging
-   `dokploy-db-2`. Both have the same label, so only the ID keeps them apart. Set both variables
+   The label is `role=db`. A dedicated database server has `role=db-prod` for production
+   (plan 120) or `role=db-staging` for staging (plan 121): then also set `BUILDHOUND_DB_ROLE` to
+   that label. The two labels differ, so a wrong ID cannot mix the environments. Set both variables
    in the environment of the Compose itself, not at project level, where they would reach staging
    and production. Find the ID
    with `docker node ls --filter 'node.label=role=<role>' --format '{{.ID}} {{.Hostname}}'`
@@ -85,7 +85,7 @@ deployment evidence.
    Compose Stack to the role derived from the trusted deployment target. Build and deploy the digest-addressed
    `deploy/dokploy/db/Dockerfile` image so the trusted volume guard is available on every
    worker; raw Dokploy delivery never depends on a checkout-local file.
-   With `role=db-prod`, do not roll back to a release from before plan 120 (production) or plan
+   With a dedicated server, do not roll back to a release from before plan 120 (production) or plan
    121 (staging): its manifest finds
    no node, so the database stops and stays pending. Do not set the variables back to the old
    node either: its volume holds the data from before the move. Copy the data back first.
