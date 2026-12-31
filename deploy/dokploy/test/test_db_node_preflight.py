@@ -53,6 +53,11 @@ class DbNodePreflightTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("role=db-prod on node-1", result.stdout)
 
+    def test_accepts_the_staging_database_server(self) -> None:
+        result = self.run_check("node-1|Ready|Active\n", role="db-staging")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("role=db-staging on node-1", result.stdout)
+
     def test_rejects_a_node_without_the_label(self) -> None:
         for output in ("", "node-2|Ready|Active\n", "node-10|Ready|Active\n"):
             with self.subTest(output=output):
@@ -65,7 +70,7 @@ class DbNodePreflightTest(unittest.TestCase):
             with self.subTest(role=role):
                 result = self.run_check("node-1|Ready|Active\n", role=role)
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn("must be db or db-prod", result.stderr)
+                self.assertIn("must be db, db-prod or db-staging", result.stderr)
 
     def test_rejects_an_ineligible_node(self) -> None:
         for output in ("node-1|Down|Active\n", "node-1|Ready|Drain\n"):

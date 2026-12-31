@@ -91,9 +91,11 @@ case "$file" in
     ;;
   *)
     db_role=${BUILDHOUND_DB_ROLE:-db}
+    # Each environment has its own label for a dedicated database server, so a wrong node ID
+    # cannot put staging on the production database server, or the other way round.
     case "$db_role" in
-      db|db-prod) ;;
-      *) printf 'BUILDHOUND_DB_ROLE must be db or db-prod\n' >&2; exit 1 ;;
+      db|"db-$BUILDHOUND_APP_ROLE") ;;
+      *) printf 'BUILDHOUND_DB_ROLE must be db or db-%s\n' "$BUILDHOUND_APP_ROLE" >&2; exit 1 ;;
     esac
     grep -q 'internal: true' "$rendered"
     test "$(grep -c 'type: tmpfs' "$rendered")" -eq 2

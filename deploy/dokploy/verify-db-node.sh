@@ -6,8 +6,8 @@ set -eu
 role=${BUILDHOUND_DB_ROLE:-db}
 # Never an application or review node: the database and backup credentials go to this node.
 case "$role" in
-  db|db-prod) ;;
-  *) printf 'BUILDHOUND_DB_ROLE must be db or db-prod\n' >&2; exit 1 ;;
+  db|db-prod|db-staging) ;;
+  *) printf 'BUILDHOUND_DB_ROLE must be db, db-prod or db-staging\n' >&2; exit 1 ;;
 esac
 
 nodes=$(docker node ls \
