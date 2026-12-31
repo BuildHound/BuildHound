@@ -16,7 +16,7 @@
  * publish degrades to a warn log and a build without telemetry, never a failure. One accepted
  * exception (plan 093 §3, "residual accepted edge"): an artifact that is present on disk but
  * corrupt still fails resolution loudly — in CI that is the publication-drift signal. The
- * plugin itself never fails a build by design (CLAUDE.md hard constraint).
+ * plugin itself never fails a build by design (AGENTS.md hard constraint).
  *
  * Token discipline (architecture §6): server.url/server.token are wired from
  * providers.environmentVariable(...) ONLY. A DSL literal or gradleProperty would serialize

@@ -74,8 +74,10 @@ deployment evidence.
    with `docker node ls --filter 'node.label=role=<role>' --format '{{.ID}} {{.Hostname}}'`
    and take the server that holds the volume. From a Swarm manager, export the same values and
    run `deploy/dokploy/verify-db-node.sh` before you save them and before every deployment.
-   The preflight fails unless
-   the node with that ID has the label and is Ready/Active. Both Stack services also require
+   The preflight requires that ID to have the label and be Ready/Active. No deployment
+   workflow runs it. For established stacks also check
+   [both services and the release title](../../docs/delivery.md#database-placement).
+   Both Stack services require
    the ID, so relabelling cannot move PGDATA or backup
    credentials. Label eligible application workers `role=staging` or `role=prod` for their
    environment and create the encrypted ingress network and PGDATA volume. Production also
@@ -326,9 +328,10 @@ service). Never put this DNS-write credential in GitHub or a review Stack. Revie
 TLS without selecting an ACME resolver or domain, so Traefik serves the pre-warmed wildcard
 instead of issuing per-PR certificates. With isolated deployments enabled, Dokploy creates a
 network from the Compose application name, adds it to each service, and connects its standalone
-Traefik. The trusted Stack deliberately defines no `dokploy-network`, external ingress network,
-other network block, or `traefik.swarm.network` override. Dokploy's injected application network
-is consequently the only network on every service. Through Dokploy's API or web UI, configure
+Traefik. The trusted Stack deliberately defines no `dokploy-network`, external ingress network
+or other network block. It sets `traefik.swarm.network` on the site and server to the
+isolated network Dokploy creates and omits `traefik.docker.network`. That isolated network
+is the only network on every service. Through Dokploy's API or web UI, configure
 the eligible review workers with `role=review`; all three review services use that constraint.
 A successful Dokploy deployment row is only submission evidence. The protected workflow then
 requires both public endpoints plus authenticated ingest/read smoke before recording success;

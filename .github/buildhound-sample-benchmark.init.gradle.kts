@@ -44,9 +44,9 @@
  * never archives `.gradle/`.)
  *
  * Env contract, sample-scoped on purpose (same reasoning as the dogfood script's _DOGFOOD_ names):
- * BUILDHOUND_SERVER_URL / BUILDHOUND_TOKEN are the plugin's plan-027 convention fallbacks, read by
- * ANY instrumented build whose DSL leaves them unset. Using those names in CI job env would arm
- * uploads in every other build on the runner.
+ * BUILDHOUND_SERVER_URL is the plugin's plan-027 convention fallback. Setting it for the job can
+ * arm uploads in other builds on the runner. ConfigOverrides excludes server.token. The samples
+ * read BUILDHOUND_TOKEN explicitly in their settings scripts.
  *
  *   BUILDHOUND_SAMPLE_SERVER_URL   ingest base URL
  *   BUILDHOUND_SAMPLE_TOKEN        ingest-scoped token
@@ -54,7 +54,7 @@
  * BOTH are required: with either unset or blank the upload is disabled entirely ("no server
  * configured"), never an unauthenticated POST to a half-configured target.
  *
- * Failure posture: never fail a build (CLAUDE.md hard constraint). Every step is reflection-based
+ * Failure posture: never fail a build (AGENTS.md hard constraint). Every step is reflection-based
  * and guarded — a build without the plugin, or a plugin whose extension shape changed, degrades to
  * a warn log and unchanged telemetry.
  */

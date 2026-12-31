@@ -24,14 +24,23 @@ export BUILDHOUND_CI_BRANCH="$MY_CI_BRANCH"
 # …commit sha, PR id, target branch, pipeline id/name, agent name — see the SPI
 ```
 
-A bare `CI` variable (set by most systems) already yields provider `"generic"` with no fields. A falsy
-`BUILDHOUND_CI` (`false`/`0`) is the kill switch: it forces not-CI.
+The generic fallback treats a present `CI` (even empty) as CI unless it is `false` or
+`0`, ignoring case. A falsy `BUILDHOUND_CI` disables this fallback even with
+`BUILDHOUND_CI_PROVIDER` set. A built-in or custom provider that already matched still wins.
+See [GenericCiEnvironmentProvider](../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProvider.kt).
 
 ## Option 2 — a `CiEnvironmentProvider` SPI implementation
 
 Implement the SPI (`buildhound-commons/.../ci/CiEnvironmentProvider.kt`) and register it via
 `ServiceLoader` on the settings classpath. Discovery order: built-ins → your `ServiceLoader`
 implementations → generic. First non-null `detect` wins.
+[CiValueSource](../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/CiValueSource.kt)
+loads JVM extensions at execution time so commons stays platform-free.
+[CiEnvironment.detect](../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/ci/CiEnvironmentProviders.kt)
+guards each provider call separately and merges runner attributes into the winning context.
+Test a throwing provider followed by a match and an environment with multiple markers.
+In TestKit use `neutralCiEnv()` before adding the intended markers, since an inherited
+runner marker can select a built-in before your provider runs.
 
 ```kotlin
 interface CiEnvironmentProvider {

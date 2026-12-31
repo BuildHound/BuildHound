@@ -57,7 +57,8 @@ mis-configured Spring Boot build and an older-AGP Android build).
 # Full stack: server + TimescaleDB (closest to production)
 docker compose -f deploy/compose.yaml up --build
 
-# …or a quick, DB-less loop straight from Gradle (in-memory storage, lost on restart)
+# …or a quick, DB-less loop (in-memory storage, lost on restart).
+# First set BUILDHOUND_DEV_TOKEN to the local development token listed below.
 ./gradlew :buildhound-server:run
 ```
 
@@ -248,5 +249,6 @@ authoritative list, with the specific exit criterion holding each one open, is
 ## Contributing / workflow
 
 Development follows a plan-first, review-heavy workflow described in
-[CLAUDE.md](CLAUDE.md); architecture rules and best practices live in
-[docs/architecture.md](docs/architecture.md).
+[AGENTS.md](AGENTS.md). See the [architecture rules](docs/architecture.md),
+[build and test commands](docs/development.md) and [CI and deployment guide](docs/delivery.md).
+Project skills live in [`.agents/skills/`](.agents/skills/).

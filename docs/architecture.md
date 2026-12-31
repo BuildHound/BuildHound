@@ -107,12 +107,16 @@ mount (`--no-cache` does not clear it, and a JDK left there hides a provisioning
 
 ## 2. Gradle plugin best practices (binding)
 
-The plugin's data flow — configuration-cache-safe by construction (rule 2): only *locations* are
-captured at configuration time, all reads and the payload assembly happen at execution time.
+[BuildHoundSettingsPlugin](../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/BuildHoundSettingsPlugin.kt)
+captures configuration metadata and file locations in separate per-application holders.
+The collector service records task events. [TelemetryFinalizerAction](../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/TelemetryFinalizerAction.kt)
+reads outputs and joins the snapshots at build finish. Keep optional probes independently
+guarded so a reflection failure cannot suppress unrelated data. Trace each holder to its
+parameter binding and reader, including on a configuration-cache hit (rule 12).
 
 ```mermaid
 flowchart LR
-    cfg["configuration time<br/>capture locations only<br/>(taskGraph.whenReady, ValueSources)"]
+    cfg["configuration time<br/>metadata and locations<br/>(settings, projects, task graph)"]
     exec["execution time<br/>task events → BuildService"]
     flow["Flow finalizer (buildWorkResult)<br/>assemble → scrub → cap"]
     payload["BuildPayload v1"]
@@ -153,10 +157,16 @@ These are the rules every plugin change is reviewed against:
 5. **Laziness everywhere.** Extension properties are `Property`/`MapProperty`; conventions
    set via `convention()`, values read only at execution time. Nothing is resolved at
    configuration time that doesn't have to be.
+   To disable a configured upload, set an absent provider as in
+   [the sample init script](../.github/buildhound-sample-benchmark.init.gradle.kts).
+   `Property.set(null)` restores the convention. `server.url` has one and `server.token`
+   does not, so unsetting both can arm a request without credentials. Exercise the
+   fallback with an explicit convention URL in the fixture.
 6. **Compatibility is tested, not assumed.** TestKit functional tests live in a dedicated
-   `functionalTest` source set. The realized CI matrix (plan 021): the Gradle axis is two
-   jobs — `build` on 9.latest and `build-floor` on 8.14 (the floor: `BuildFeatures` needs
-   8.5+, JDK-21 needs 8.14+; inner TestKit builds inherit the outer job's Gradle). The OS
+   `functionalTest` source set. In [CI](../.github/workflows/ci.yml), `build` uses the
+   [default Gradle pin](../.github/actions/setup-build/action.yml). `build-floor` uses
+   8.14.4 for KGP with the JDK 26 compiler and launches Gradle on 21. Inner TestKit
+   builds inherit the outer job's Gradle version. The OS
    axis is `build` (ubuntu, **blocking**) + `build-macos` (**blocking** — plan 007's only
    field bug was macOS-only) + `build-windows` (**blocking** since plan 092 — promoted once
    the daemon-locked-GUH `@TempDir` failures were fixed; `@DisabledOnOs(WINDOWS)` gaps for the
@@ -169,7 +179,8 @@ These are the rules every plugin change is reviewed against:
    because CC-off failure modes don't vary by OS or floor. **Isolated projects** runs as a
    **watched** (`continue-on-error`) `isolatedProjectsTest` job over the `@Tag("isolated-projects")`
    suite; the default `functionalTest` excludes that tag. Watched jobs are reviewed each
-   phase-2a retro (they show red without failing the workflow).
+   phase-2a retro (they show red without failing the workflow). See the
+   [TestKit guide](development.md#testkit-and-ci) for daemon isolation and commands.
 7. **Identity & hygiene:** plugin id `dev.buildhound`, Maven group `dev.buildhound`
    (decision #6); `gradlePlugin {}` metadata kept publish-ready; `validatePlugins` runs
    in `check`. The Portal artifact is a Shadow JAR because the core plugin depends on
@@ -226,15 +237,14 @@ These are the rules every plugin change is reviewed against:
     This is the sanctioned configuration-time hook: it runs only during configuration
     (never at execution), so capturing `Settings`/`Gradle` in the closure is CC-safe,
     and on a config-cache hit it does not run — the data must instead ride into
-    execution as a **build-service/Flow parameter** finalized after configuration, so it
+    execution through a **Flow parameter** for finalizer-only data, so it
     replays from the CC entry (`TelemetryFinalizerAction.Parameters.testResultLocations`, plan 024;
     Talaiot precedent). Touching `taskGraph.allTasks` is an isolated-projects violation,
     so gate it behind `BuildFeatures.isolatedProjects.active` and degrade to empty; the
     whole walk is wrapped so a defect warns rather than fails (rule 3). Reflection over
     task classes stays name-based and Gradle-type-free (`TaskClassIntrospection`) so it
     unit-tests without gradleApi() on the test classpath (rule shared with §2.11).
-    **Composite-build caveat (plan 044):** the "build-service parameter finalized after
-    configuration" claim is false when the plugin is applied via `includeBuild` — an included
+    **Composite builds (plan 044).** In an `includeBuild` composite, an included
     build's task-finish events instantiate the collector service (freezing its params) *before*
     the root `taskGraph.whenReady` fills the mailbox, so the param captures empty. Config-time
     data a **finalizer** needs (not the hot `onFinish` path) must therefore be delivered by a channel
@@ -375,7 +385,13 @@ The server ships as an OCI image (`buildhound-server/Dockerfile`, compose in `de
   (`pipeline_name`, `requested_tasks_sig`, `mode`, default-branch `SUCCESS` builds) and persists a
   `build_verdicts` row. The regression math lives in a **pure** `RegressionEngine` (no I/O), plain
   unit-tested — the same "pure functions + tests" split the plugin uses.
-- **Outbound webhooks are the server's only outbound call** (plan 025, alerts). Hard rules: URLs
+- **CI timeline enrichment** is separate from [plugin CI detection](extending-ci-provider.md).
+  The plugin stamps CI metadata. The server's [connectors](extending-ci-connector.md)
+  resolve provider timelines. Treat correlation fields as untrusted, validate the outbound
+  host and keep redirects disabled. `Routes.kt` submits work to `EnrichmentQueue` with
+  instance and per-project bounds so provider latency cannot hold up ingestion.
+  `ConnectorEnricher.poll` guards each fetch attempt and retries incomplete results.
+- **Outbound alert webhooks** (plan 025) use a separate delivery path. URLs
   come **only from stored settings**, never from an ingested payload (an attacker cannot steer a
   request — no SSRF); `https://` only (loopback allowed just for tests); dispatch is
   **fire-and-forget** on a small bounded executor with a short per-request timeout, so an
@@ -415,13 +431,53 @@ consumed verbatim by plans 037 (quarantine) and 040 (sharding):
    addon can't fail the build or suppress a sibling); an addon applied **without** core logs `warn`
    and no-ops. Core boots and serves builds with zero addons registered.
 
+### 5.2 HTML rendering and tests
+
+For offline reports use literal token values, system fonts and inline SVG geometry.
+Keep `<link>`, `<img>`, `url()`, `@import`, webfonts and relative asset references out of
+reports. Preserve [ReportAssetsTest](../buildhound-report/src/test/kotlin/dev/buildhound/report/ReportAssetsTest.kt)
+when adapting [V2](brand/DESIGN-V2.md).
+
+| Surface | Enforced boundary | Regression evidence |
+|---|---|---|
+| Offline report | [ReportAssets.render](../buildhound-report/src/main/kotlin/dev/buildhound/report/ReportAssets.kt) turns every literal `<` in payload JSON into `\u003c` before embedding it. Build data cannot introduce a literal script end tag. Keep the report network-free. | [report-smoke.js](../buildhound-report/src/test/resources/report-smoke.js) requires exactly the timeline and render scripts, executes them and checks hostile text as data. |
+| Static V2 fixtures | An early meta CSP restricts scripts to self and forbids script attributes. The fixture policy permits inline style attributes. | [validateCsp](brand/v2/tools/validate.mjs) checks order and directives. Its tag scans lint the fixture files. |
+| Hosted dashboard and API docs | [DashboardRoutes.kt](../buildhound-server/src/main/kotlin/dev/buildhound/server/DashboardRoutes.kt) serves same-origin scripts and hashes the actual `<style>` blocks in each page for `style-src`. Those hashes cannot authorize fixture-style `style=` attributes. | Kotlin initializes each asset `object` lazily. Read both CSPs during route registration so a malformed page fails at startup instead of on first request. Verify the rendered policy and follow [bundle verification](development.md#reviewing-a-vendored-dashboard-bundle) for chart library changes. |
+
+For these tag scanners use `(?=[\t\n\f\r />])` after opening and closing tag names.
+A word boundary also matches punctuation in `</script-x>`. A literal `</script>` misses
+`</script/>` and closes with attributes. Compare variants with an HTML parser when changing
+a scanner. Check dangling openings outside paired blocks so text inside an already matched
+block cannot count as another opening. Keep these tests separate from runtime escaping.
+
+The report's [inline JavaScript](../buildhound-report/src/main/resources/dev/buildhound/report/report-template.html)
+mirrors [DerivedMetricsCalculator](../buildhound-commons/src/commonMain/kotlin/dev/buildhound/commons/payload/DerivedMetricsCalculator.kt)
+by hand. For each changed formula pair Kotlin cases with rendered report fixtures.
+Check missing inputs, zero denominators, negative values and clamping. For daemon CPU,
+unknown utilization should stay absent and overshoot should clamp at 100%.
+
+[dashboard-smoke.js](../buildhound-server/src/test/resources/web/dashboard-smoke.js)
+models attachment, per-event listeners, resize, chart teardown, both themes' contrast
+and token identity. Its generic `value` field accepts values a browser select may reject.
+For selector changes check real option membership. For asynchronous navigation exercise
+two requests to the same view in reverse completion order (`renderSeq` in `dashboard.js`).
+For a new assertion, confirm that breaking the relevant behavior in a disposable copy
+makes that assertion fail. Verify the Node test actually ran with
+[prove-ci-test-ran](../.agents/skills/prove-ci-test-ran/SKILL.md).
+
 ## 6. Security & privacy design rules
 
 - Tokens: env-var providers only, never in DSL literals, hashed at rest server-side.
 - Payloads never contain absolute paths outside the project, env dumps, or secrets; a
   scrubber strips secret-like patterns from execution reasons and failure text (spec §3.7).
 - Local-build identity is pseudonymized by default (HMAC with per-project salt); `strict`
-  mode sends nothing.
+  mode sends nothing. [IdentitySalt](../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/IdentitySalt.kt)
+  reads or creates the salt in the consuming project at execution time. A server database
+  backup cannot restore that local salt. On reused daemons, `InternalAdaptersState.settleBuild`
+  takes the finishing build's root and consent from the finalizer.
+- For process telemetry, [ProcessProbeValueSource](../buildhound-gradle-plugin/src/main/kotlin/dev/buildhound/gradle/ProcessProbeValueSource.kt)
+  can use in-process HotSpot counters or fall back to bounded tools. Keep only the typed
+  `ProcessInfo` fields, including the optional PID. Never emit raw commands or tool output.
 - The HTML artifact makes zero external requests (locked decision #4) — enforced by test.
 - **Config overrides never carry the token** (plan 027). `buildhound.<key>`/`BUILDHOUND_<KEY>`
   overrides exist for every DSL knob *except* `server.token` — a token override would serialize
@@ -458,7 +514,8 @@ consumed verbatim by plans 037 (quarantine) and 040 (sharding):
   of the scrubber's regexes are O(n²) on pathological input with no I/O-bound alternative, so
   the clamp is the CPU-exhaustion guard now that the server calls the scrubber on unbounded,
   attacker-controlled text (plan 076 review fix).
-- Every feature PR gets a dedicated security **and** privacy review (see CLAUDE.md).
+- Every feature PR gets a dedicated security **and** privacy review (see
+  [independent reviews](../AGENTS.md#independent-reviews)).
 
 ## 7. Decision log
 

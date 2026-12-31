@@ -33,7 +33,7 @@ managed Postgres 16 with the TimescaleDB extension:
 ```bash
 docker build -f buildhound-server/Dockerfile -t buildhound-server .   # from the repo root
 docker run -p 8080:8080 \
-  -e BUILDHOUND_DB_URL="jdbc:postgresql://db.internal:5432/buildhound" \
+  -e BUILDHOUND_DB_URL="jdbc:postgresql://db.example.com:5432/buildhound" \
   -e BUILDHOUND_DB_USER="buildhound" \
   -e BUILDHOUND_DB_PASSWORD="$(cat /run/secrets/db-password)" \
   -e BUILDHOUND_BOOTSTRAP_PROJECT="pilot" \
@@ -45,6 +45,12 @@ The image is non-root (`uid 10001`), JRE-only, and its base is digest-pinned. Fl
 idempotently on boot, so a rolling deploy against a shared DB is safe.
 
 ### Environment contract
+
+The server reads environment values directly in
+[Application.kt](../buildhound-server/src/main/kotlin/dev/buildhound/server/Application.kt).
+It has no `*_FILE` lookup for the database password or bootstrap token. In the example
+above the invoking shell reads the files. A file mount alone cannot configure the server.
+PostgreSQL and the backup client have their own file options.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -70,13 +76,29 @@ what a token can do:
 | `read` | The query API (`GET /v1/builds`, `/v1/trends`, `/v1/rollups/*`, …) — what the dashboard and MCP server use. |
 | `metrics` | `GET /v1/metrics/prometheus` only — least-privilege scrape-only scope for a Prometheus target (also granted by `read`/`all`). |
 | `addon` | The `/v1/addons/*` namespace. |
-| `admin` | `/v1/admin/*` (retention config). |
+| `admin` | `/v1/admin/*` (retention and token provisioning). |
 | `all` | Everything. |
 
-The bootstrap token is `all`-scope. Issue narrower tokens per use — a CI job gets an `ingest` token, a
-dashboard user a `read` token, an operator an `admin` token. (Per-token minting is a follow-up admin
-plan; today, seed additional tokens directly in the `api_tokens` table with the hash of
-`openssl rand -hex 32`.)
+The bootstrap token has `all` scope. For routine access, use the dashboard Admin page
+or authenticated `POST /v1/admin/tokens` with admin privileges. The
+[route](../buildhound-server/src/main/kotlin/dev/buildhound/server/Routes.kt)
+issues `ingest` by default or `read` on request. Store the one-time response in the
+intended secret store. Keep CI ingest and deployment verification credentials separate
+(see [credential slots](delivery.md#ci-telemetry-and-credential-slots)).
+
+Authenticate a newly minted token within **six hours**. `GET /v1/whoami` counts as
+first use and returns the project and scope. Check both. A never-used token expires
+even if the cleanup sweep is disabled. [TokenStore](../buildhound-server/src/main/kotlin/dev/buildhound/server/BuildStore.kt)
+defines the deadline. The server normally sweeps expired unused tokens every 15 minutes
+(`BUILDHOUND_TOKEN_SWEEP_MINUTES`, zero disables cleanup). Bootstrap tokens have no such deadline.
+
+**Rotation and revocation are separate.** On a persistent database, changing the bootstrap
+environment value and restarting adds a hash via `ensureProjectWithToken`. Existing hashes
+remain valid. The admin API can mint tokens but has no revocation endpoint.
+[PostgresStores.kt](../buildhound-server/src/main/kotlin/dev/buildhound/server/PostgresStores.kt)
+checks `api_tokens.revoked_at` on resolution. For revocation, have the authorized database
+operator mark the superseded record revoked, then verify the old credential is rejected
+and its replacement works for the intended scope. Keep values and hashes out of reports.
 
 ## 4. Retention
 
@@ -108,7 +130,9 @@ raw rows on a schedule and does not require hypertables).
 
 The supported Dokploy pilot manifests and encrypted-recovery runbook live in
 [`deploy/dokploy/`](../deploy/dokploy/README.md). PostgreSQL is authoritative; object
-storage contains client-side-encrypted recovery copies, not live payload state.
+storage contains client-side-encrypted recovery copies, not live payload state. For a release
+check [backup evidence and predecessor identity](delivery.md#release-and-redeploy-checks).
+The database does not contain the plugin's project-local [identity salt](architecture.md#6-security--privacy-design-rules).
 
 - **Backup:** `pg_dump` the BuildHound database on a schedule (or snapshot the volume). Do this **before**
   enabling aggressive retention windows.
@@ -126,7 +150,9 @@ storage contains client-side-encrypted recovery copies, not live payload state.
 - `GET /health` — liveness.
 - `GET /docs` + `GET /openapi.yaml` — the versioned API reference (zero external requests; the OpenAPI
   spec is kept in lockstep with the live routes by a contract test).
-- The dashboard (`/`) needs only a `read` token, entered in the browser tab and kept in `sessionStorage`.
+- The dashboard (`/`) needs only `read` scope. [dashboard.js](../buildhound-server/src/main/resources/web/dashboard.js)
+  persists a verified `read` token in `localStorage`. The more privileged bootstrap token
+  stays in `sessionStorage`. Use the dashboard's forget action on a shared browser.
 - `GET /v1/metrics/prometheus` — a per-project Prometheus text-exposition (`0.0.4`) endpoint for a
   `metrics`/`read`/`all` token: build-duration p50/p95, cache-hit rate, success rate, builds by outcome,
   flaky-test count, and avoided seconds, all as gauges (they're windowed, not monotonic — don't

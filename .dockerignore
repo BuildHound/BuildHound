@@ -4,6 +4,7 @@
 **/build
 # Not used by any image, and gigabytes on a machine that has built the samples.
 samples
+.agents
 .claude
 .codex
 .codebase-memory

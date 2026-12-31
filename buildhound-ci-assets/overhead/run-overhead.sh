@@ -60,7 +60,7 @@ done
 
 # Assert it, don't assume it. `python3 ... &` is backgrounded, so `set -e` never sees a bind failure,
 # and the plugin degrades an unreachable server to a warn rather than failing the build (a hard rule,
-# CLAUDE.md). Without this check a dead sink makes no_op_upload return early and the upload axis
+# AGENTS.md). Without this check a dead sink makes no_op_upload return early and the upload axis
 # reports a spuriously tiny overhead — a false pass of exactly the kind this harness must not produce.
 if [ "$sink_ready" -ne 1 ]; then
     echo "loopback sink never accepted a connection on port $port — refusing to measure the upload" >&2
