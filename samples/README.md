@@ -60,7 +60,9 @@ Full stack (server + TimescaleDB), the closest match to production:
 docker compose -f deploy/compose.yaml up --build
 ```
 
-Or, for a quick loop with no database (in-memory storage — data is lost on restart):
+For a quick loop with no database, set `BUILDHOUND_DEV_TOKEN` to the
+[sample's local development token](#local-development-credentials) before running Gradle.
+In-memory storage loses all data on restart.
 
 ```bash
 ./gradlew :buildhound-server:run
@@ -96,7 +98,7 @@ On completion the plugin:
   demo). Refresh the dashboard (with the token entered, per step 1) to see the build, its tasks,
   cache stats, and test results.
 
-To point at a different server or token without editing the sample, override via the environment:
+To override the token for the local server without editing the sample, use the environment:
 
 ```bash
 BUILDHOUND_TOKEN=some-other-token ./gradlew :core:common:assemble
@@ -120,8 +122,8 @@ would POST your build's telemetry unauthenticated to whatever host you named.
 The script overrides `server.url`/`server.token` in `settingsEvaluated` — after the sample's own
 `buildhound { }` block, which is why a `beforeSettings` hook (what
 `.github/buildhound-dogfood.init.gradle.kts` uses for the root build) cannot do this job. The env
-names are sample-scoped on purpose: `BUILDHOUND_SERVER_URL`/`BUILDHOUND_TOKEN` are the plugin's
-convention fallbacks and would arm uploads in *any* instrumented build in the same shell. With the
+names are sample-scoped because a bare `BUILDHOUND_SERVER_URL` is a plugin convention
+that can arm unrelated builds in the same shell. `server.token` has no such convention. With the
 script applied and `BUILDHOUND_SAMPLE_SERVER_URL` empty or unset, the upload is skipped entirely
 ("no server configured") — that is how
 [`.github/workflows/nightly-benchmark.yml`](../.github/workflows/nightly-benchmark.yml) stays safe
@@ -132,6 +134,13 @@ when the production ingest credentials aren't present.
 Edit the plugin (`buildhound-gradle-plugin/`) or `buildhound-commons/`, re-run the sample build,
 and the change is compiled and applied automatically — no republish. Watch the server logs and
 dashboard to confirm the payload changed as you expect.
+
+### Validate plugin detection
+
+Use [validate-plugin-detection](../.agents/skills/validate-plugin-detection/SKILL.md) for
+AGP, KGP or KSP changes because this sample builds the plugin from source and configures
+all projects even for `help`. A cache hit reuses the saved parameters in a new payload,
+so only a fresh configuration exercises the detection probes.
 
 ## The other two samples
 

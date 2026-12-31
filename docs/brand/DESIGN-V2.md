@@ -417,6 +417,19 @@ file exists and has been visually verified.
 8. Adopt V2 in runtime product code only through a separate implementation plan with
    regression tests.
 
+### Verify the shipped markup
+
+Run the [fixture checks](v2/QA.md#automated-checks). In both themes, measure the actual
+foreground and adjacent background pairs on each changed page, including fallbacks and
+states missing from the token table. Apply §9 to each pair. A passing table cannot cover
+an additional pairing in CSS.
+
+Compare repeated inline artwork in the board, dashboard and report with the corresponding
+SVG in [icons](v2/assets/icons/) or [logo](v2/assets/logo/). Check path geometry, stroke
+width, joins and theme-dependent fills or strokes. Compare literal fallbacks with the
+[canonical tokens](v2/assets/tokens/tokens.json). For hosted and offline surfaces also check
+[the runtime rendering rules](../architecture.md#52-html-rendering-and-tests).
+
 ### Runtime adoption status
 
 Rule 8 above is satisfied per surface, not once for the product. This subsection records where

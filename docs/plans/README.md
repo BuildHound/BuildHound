@@ -1,10 +1,35 @@
 # Implementation plans
 
 One file per feature/phase slice, written **before** implementation starts and committed
-on its own (see the workflow in the repository root `CLAUDE.md`).
+on its own (see the [required workflow](../../AGENTS.md#required-workflow)).
 
-Naming: `NNN-short-title.md` (e.g. `001-task-event-collector.md`), numbered in creation
-order. Numbering continues across directories — the next plan takes the next free number.
+## Numbering
+
+Before writing a plan or adding a Flyway migration, fetch `origin/main` and compare it with
+this branch, including untracked files. Use [plan-numbers](../../.agents/skills/plan-numbers/SKILL.md)
+again after rebasing and before pushing. The sequences are independent.
+
+- For `NNN-short-title.md` use the next integer above the largest prefix in this directory
+  **and** [implemented/](implemented/), padded to three digits. Add the open plan to the
+  index below. Cite the full filename and revision in reviews because parallel branches
+  can choose the same number. Historical duplicates include 076 and 092.
+- For `V<N>__description.sql` inspect the numeric versions in
+  [db/migration](../../buildhound-server/src/main/resources/db/migration/). Use the next
+  integer above the highest version. Different filenames merge cleanly even when duplicate
+  versions prevent Flyway startup. [Release validation](../../deploy/dokploy/lib/release.sh)
+  also checks the ordered history against the deployed prefix.
+
+Renumber only new branch work that has never been applied. Update its links and comments
+without rewriting main's references to the original number. If a migration has already
+run, preserve its history and resolve the conflict with the maintainer before release.
+
+## Open plans
+
+For each live exit criterion, record the observed result and its source. Checking GitHub
+yourself counts. Cite the run and revision. After any move, check that the open index
+matches `git ls-files 'docs/plans/[0-9][0-9][0-9]-*.md'` exactly. Then search for the
+plan's number and filename in the root `README.md`, `docs/architecture.md` and code
+comments, and repair the paths.
 
 Lifecycle: active plans live in this directory; once a plan's exit criteria are met and the
 work is merged, the file moves to [implemented/](implemented/) (`git mv`, same PR or a sweep).
@@ -14,15 +39,12 @@ Plans 000–080 are implemented and live there, except [035](035-cc-miss-reason-
 superseded/closed by [056](implemented/056-composite-build-logic-dictionary-priority.md) rather
 than shipping standalone, but whose own exit criteria were met by that work.
 
-The list below is **exhaustive** as of 2026-08-14: every `NNN-*.md` file in this directory
-appears, with the exit criterion that keeps it here. It was reconciled by verifying each plan's
-own exit criteria against the tree, treating a criterion that can only be observed live (a CI
-run, a deployed environment) or performed by the owner as met **only where some document records
-the observation**. Two different files still claim number 092 — the Portal release plan below and
-[092-windows-guh-tempdir-locks](implemented/092-windows-guh-tempdir-locks.md) in `implemented/`.
-The collision is left as-is: both filenames are distinct, so nothing actually clashes.
-[109](109-nightly-benchmark-init-script-pickup.md) landed after that pass; its entry below restates
-its own plan's outstanding criteria rather than an independent verification.
+The list below covers every active numbered file. Each entry describes its remaining
+exit criteria. The original sweep checked each plan against the tree and counted live
+or owner actions only when an observation was recorded. Entries added after the sweep
+reflect their own plans. The [Portal release](092-gradle-plugin-portal-release.md)
+and [Windows TestKit fix](implemented/092-windows-guh-tempdir-locks.md) retain
+their historical 092 filenames.
 
 Blocked — not implementable as specified:
 
@@ -61,6 +83,9 @@ Open — plugin, commons, server:
   `maxParallelForks`, JDK 21 pre-install, 8-vCPU floor runner). Open until local + CI validation pass.
 - [120](120-production-database-node.md) — production database on a dedicated node. Open until the
   database runs there and a backup from there has completed.
+- [121](121-staging-database-node.md) — staging database on a dedicated node. The exit criteria
+  require policy and render checks, database and backup placement, matching dashboard data and
+  a fresh encrypted backup after the move.
 - [117](117-zulu-jdk-26.md) — build with Azul Zulu instead of Eclipse Temurin in CI and in the JDK 26
   toolchain pin. CI validation passed; open until merged.
 
@@ -135,6 +160,8 @@ CI recovery track (research: `docs/ci-pipeline-research.md`; orchestrator runboo
 - [097](implemented/097-site-compose-delivery.md) — site delivery via Dokploy Compose
   stacks (supersedes 096's site-Application design) — **implemented**; staging + production
   site live via `compose.deploy`.
+
+## Plan format
 
 A plan contains, briefly:
 

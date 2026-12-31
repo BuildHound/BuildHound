@@ -2,6 +2,9 @@
 
 ## Authority and provenance
 
+This handoff records the original rollout. For current deployments follow the
+[operator guide](../../deploy/dokploy/README.md) and [database placement checks](../delivery.md#database-placement).
+
 This handoff accompanies the authoritative reconciled plans:
 
 1. [`081-dokploy-long-lived-stack.md`](081-dokploy-long-lived-stack.md)
@@ -35,7 +38,8 @@ migration after every rebase onto `origin/main`.
 - Review environments are lean: ephemeral DB, fixed limits, a constant active ceiling, exact
   ownership, and TTL reconciliation. No capacity allocator/global lock is needed.
 - Plan 086 supersedes the pilot colocation: review uses `role=review`, staging applications use
-  `role=staging`, production applications use `role=prod`, and DB/backup use `role=db`.
+  `role=staging` and production applications use `role=prod`. Plans 120 and 121 later
+  made the DB and backup role configurable per Compose, with `db` as the default.
 
 The implementation must add these decisions and measured targets to `docs/architecture.md`
 §7. They are absent from `main` because this branch intentionally commits only plans and
@@ -116,7 +120,7 @@ Commit names/placeholders only; the owner supplies values out of band:
   least-privilege API credentials for those roles;
 - production/staging site and dashboard FQDNs, review DNS suffixes, and the Traefik-node DNS
   target served by the pre-warmed Hetzner DNS-01 wildcard certificates;
-- the `role=db` DB-node label, its immutable Swarm node ID, unique DB instance identities,
+- each Compose's database role label, immutable Swarm node ID, unique DB instance identities,
   and eligible Ready/Active `role=review`, `role=staging`, and `role=prod` workers, verified
   through Dokploy API/UI;
 - GHCR server/site/backup/guarded-PostgreSQL package names and worker pull credential if
@@ -213,9 +217,10 @@ Add fixture-driven manifest validation, image/container smoke tests, hostile sit
 fake-Dokploy API tests, and staging rehearsals described in each plan. A green `/health` alone
 never satisfies deployment verification.
 
-After each implementation, follow `CLAUDE.md` with fresh-context reviews: infrastructure or
-frontend quality as appropriate, `security-reviewer-infra` for Docker/compose/CI, and the
-dedicated security/privacy review for telemetry, credentials, retention, and review trust.
+After each implementation, run the [independent reviews](../../AGENTS.md#independent-reviews).
+Cover infrastructure or frontend quality as appropriate, the additional infrastructure security
+pass for Docker, Compose or CI, and dedicated security and privacy review for telemetry,
+credentials, retention and review trust.
 Fix findings or record explicit owner acceptance before merge.
 
 ## Kickoff prompt for the next agent

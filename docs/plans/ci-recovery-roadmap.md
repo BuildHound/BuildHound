@@ -9,26 +9,19 @@ This file is written for an orchestrator agent with **no memory of the research
 conversation**. Everything needed is here, in the four plan files, and in
 `docs/ci-pipeline-research.md` (evidence + tradeoffs; read §2 and §5 first).
 
-## Standing rules (from CLAUDE.md — binding)
+## Standing rules from [AGENTS.md](../../AGENTS.md)
 
 - **Before Stage A:** commit the planning docs as their own `plan:` commit —
   `docs/ci-pipeline-research.md`, plans 088–091, this roadmap, and the
   `docs/plans/README.md` update (e.g. `plan: ci recovery — research, plans 088-091,
-  roadmap`). CLAUDE.md requires the plan committed before implementation starts; the
-  later `git mv` of plans to `implemented/` also depends on them being tracked.
-- Per stage: implement on a feature branch → push → **open a PR** (`gh-ci-babysitter`
-  only watches branches with an open PR; the publish qualify job deploys only commits
-  that land as a merged PR into main, never direct pushes) → watch CI with
-  `gh-ci-babysitter` (background agent) → run the two §3 reviews (below) → fix findings →
-  merge the PR only green.
-- Review routing for these diffs (workflows + `deploy/dokploy/` + shell):
-  **`infra-reviewer`** (code & architecture) **and** the mandatory **§3.2 security &
-  privacy review** in a fresh context, **plus `security-reviewer-infra`** for CI/deploy
-  paths. Reviewers are report-only; the implementer fixes findings. Do not use the generic
-  `code-reviewer` (mobile-scoped). Never set `CLAUDE_CODE_SUBAGENT_MODEL`.
-- `isolation: worktree` agents branch from the default branch — read-only agents only;
-  never for landing work on the feature branch. No git-touching background agents while a
-  rebase is in progress (TaskStop `gh-ci-babysitter` first).
+  roadmap`). Commit the plan before implementation. The later move to `implemented/`
+  also depends on the files being tracked.
+- Per stage, implement on a feature branch, push, open a PR and watch CI, including
+  advisory checks. Direct pushes do not qualify for deployment. Run the independent
+  [reviews](../../AGENTS.md#independent-reviews) with infrastructure expertise, the
+  combined security and privacy pass and the additional infrastructure security pass.
+  The implementer fixes findings. Merge only after the required checks pass.
+- Give reviewers the exact feature revision. Keep automated Git operations stopped during a rebase.
 - After any rebase onto main: re-check `docs/plans/` numbering for collisions (088–091
   must stay unique) and Flyway V-numbers if migrations appear.
 - Tokens/secrets only via GitHub environments/vars — never in code, logs, or images.
@@ -94,8 +87,7 @@ Branch `ci/088-bugfixes`. Tasks + exact file/line targets: plan 088 §Design.
    the fix. Then unlabel → cleaned up (current mechanism acceptable; 089 hardens it).
 3. Merge the test PR (labeled `deploy-review` at merge) → staging green via the
    non-bootstrap branch.
-After a green staging deploy, run `review-env-verifier` (background) against the staging
-URL with the smoke checklist from `verify-release.sh`.
+After a green staging deploy, verify the staging URL with the smoke checklist from `verify-release.sh`.
 **Failure handling:** if review smoke still fails after 088's rendered-stack fixes, apply
 the remaining ranked root-cause candidates from `docs/ci-pipeline-research.md` §2.2
 (`traefik.swarm.network` label / no dual `traefik.docker.network`, tmpfs long-form,
@@ -141,7 +133,7 @@ staging green on the newest run.
    flag, and the backup-object input (staging redeploys first, per plan 090). Notify the
    operator to approve **that dispatch run's** `deploy-production` job (**Gate H3**).
 3. After approval + deploy: run `verify-release.sh` checks against the production URLs;
-   then `review-env-verifier` (background) with the production checklist.
+   then verify the production checklist in a fresh context.
 4. Record the run URL + digests in `docs/plans/090-promotion-chain-collapse.md` (exit
    criterion evidence) and move plans 088–090 to `docs/plans/implemented/` (`git mv`).
 **Rollback:** `workflow_dispatch` on `deploy.yml` with the previous digest (plan 090 §4);

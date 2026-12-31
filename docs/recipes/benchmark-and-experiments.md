@@ -71,6 +71,22 @@ payloads (5 of 9 at `iterations = 3`, 4 of 7 for `nowinandroid` at 2), and the `
 would be the `:help` build. The init script disables the upload for
 any invocation whose requested tasks are all scaffolding (plan 109 §4.5).
 
+#### Troubleshooting a missing series
+
+Read the job summary for each pilot, isolation and scenario even when the workflow is
+green. The benchmark job is advisory. In the corresponding `benchmark-*` artifact check
+`profile.log` against the workflow's `Verify telemetry published` step.
+
+- Confirm the printed Gradle user home matches `BENCHMARK_GRADLE_USER_HOME`, with the
+  script in its `init.d/`. Keep that home outside `profiler-out/`, which CI uploads.
+  The redirect marker appears during configuration only. A cache hit skips
+  `settingsEvaluated` and can still upload.
+- Require at least one `[buildhound] payload uploaded`, no `upload failed` or
+  `server rejected`, no `benchmark mode not activated` and at least as many
+  `mode=BENCHMARK` lines as uploads. A drain can refer to an earlier build.
+- For end-to-end proof check the dashboard's `#/benchmark` series for the requested
+  cells under the run ID used as `seedRef`. Upload logs alone cannot verify the query.
+
 ## Reading a low-noise series
 
 Same-machine runs are noisy, so the `#/benchmark` view shows **percentiles over N iterations
