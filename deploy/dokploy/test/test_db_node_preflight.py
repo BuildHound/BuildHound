@@ -60,6 +60,13 @@ class DbNodePreflightTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("node-1 is not a Swarm node labelled role=db", result.stderr)
 
+    def test_rejects_the_role_of_an_application_node(self) -> None:
+        for role in ("prod", "staging", "review"):
+            with self.subTest(role=role):
+                result = self.run_check("node-1|Ready|Active\n", role=role)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("must be db or db-prod", result.stderr)
+
     def test_rejects_an_ineligible_node(self) -> None:
         for output in ("node-1|Down|Active\n", "node-1|Ready|Drain\n"):
             with self.subTest(output=output):

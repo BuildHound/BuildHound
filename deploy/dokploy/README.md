@@ -65,12 +65,14 @@ deployment evidence.
 
 ## Long-lived stack
 
-1. Label the database node `role=db` and set Dokploy `BUILDHOUND_DB_NODE_ID` to its immutable
-   Swarm ID, obtained with
-   `docker node ls --filter 'node.label=role=db' --format '{{.ID}}'`. Production can use a
-   dedicated database node with another label: set `BUILDHOUND_DB_ROLE` to that role as well
-   (plan 120). Staging always uses `role=db`. From a Swarm manager, export the same values and
-   run `deploy/dokploy/verify-db-node.sh` before every deployment. The preflight fails unless
+1. Label the database node and set Dokploy `BUILDHOUND_DB_NODE_ID` to its immutable Swarm ID.
+   The label is `role=db`. Production can use a dedicated database server with `role=db-prod`
+   (plan 120): then also set `BUILDHOUND_DB_ROLE=db-prod`. Set both in the environment of the
+   production Compose, not at project level, where they would also reach staging. Find the ID
+   with `docker node ls --filter 'node.label=role=<role>' --format '{{.ID}} {{.Hostname}}'`
+   and take the server that holds the volume. From a Swarm manager, export the same values and
+   run `deploy/dokploy/verify-db-node.sh` before you save them and before every deployment.
+   The preflight fails unless
    the node with that ID has the label and is Ready/Active. Both Stack services also require
    the ID, so relabelling cannot move PGDATA or backup
    credentials. Label eligible application workers `role=staging` or `role=prod` for their
@@ -81,6 +83,9 @@ deployment evidence.
    Compose Stack to the role derived from the trusted deployment target. Build and deploy the digest-addressed
    `deploy/dokploy/db/Dockerfile` image so the trusted volume guard is available on every
    worker; raw Dokploy delivery never depends on a checkout-local file.
+   With `role=db-prod`, do not roll back to a release from before plan 120: its manifest finds
+   no node, so the database stops and stays pending. Do not set the variables back to the old
+   node either: its volume holds the data from before the move. Copy the data back first.
 2. Set `BUILDHOUND_DB_ALLOW_INIT=true` for the first deployment only. After the marker is
    written, wait for database readiness and prove authenticated restart persistence before
    removing it. The guard refuses empty, foreign, wrong-instance, and wrong-major volumes;
