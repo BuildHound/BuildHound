@@ -4,6 +4,11 @@
 set -eu
 : "${BUILDHOUND_DB_NODE_ID:?must be the Swarm ID of the database node}"
 role=${BUILDHOUND_DB_ROLE:-db}
+# Never an application or review node: the database and backup credentials go to this node.
+case "$role" in
+  db|db-prod) ;;
+  *) printf 'BUILDHOUND_DB_ROLE must be db or db-prod\n' >&2; exit 1 ;;
+esac
 
 nodes=$(docker node ls \
   --filter "node.label=role=$role" \

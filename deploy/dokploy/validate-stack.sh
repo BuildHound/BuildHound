@@ -93,6 +93,10 @@ case "$file" in
     # Staging keeps its database on role=db; only production can choose another role.
     db_role=db
     if [ "$BUILDHOUND_APP_ROLE" = prod ]; then db_role=${BUILDHOUND_DB_ROLE:-db}; fi
+    case "$db_role" in
+      db|db-prod) ;;
+      *) printf 'BUILDHOUND_DB_ROLE must be db or db-prod\n' >&2; exit 1 ;;
+    esac
     grep -q 'internal: true' "$rendered"
     test "$(grep -c 'type: tmpfs' "$rendered")" -eq 2
     test "$(grep -c 'target: /tmp' "$rendered")" -eq 2
