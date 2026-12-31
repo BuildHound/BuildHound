@@ -149,8 +149,8 @@ class ReviewRegressionPolicyTest(unittest.TestCase):
                     "traefik.swarm.network=${DOKPLOY_INGRESS_NETWORK}", server
                 )
                 self.assertNotIn("traefik.docker.network", stack)
-                # Production can move to a dedicated database node (plan 120).
-                role = "db" if "staging" in path else "${BUILDHOUND_DB_ROLE:-db}"
+                # Both can use a dedicated database node (plans 120 and 121).
+                role = "${BUILDHOUND_DB_ROLE:-db}"
                 for service in (db, backup):
                     self.assertIn(f"node.labels.role == {role}\n", service)
                     self.assertIn("node.id == ${BUILDHOUND_DB_NODE_ID}", service)

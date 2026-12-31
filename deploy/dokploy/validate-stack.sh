@@ -90,9 +90,7 @@ case "$file" in
       "$(grep -oE '^ +BUILDHOUND_SITE_[A-Z_]+:' "$rendered" | tr -d ' ' | sort)"
     ;;
   *)
-    # Staging keeps its database on role=db; only production can choose another role.
-    db_role=db
-    if [ "$BUILDHOUND_APP_ROLE" = prod ]; then db_role=${BUILDHOUND_DB_ROLE:-db}; fi
+    db_role=${BUILDHOUND_DB_ROLE:-db}
     case "$db_role" in
       db|db-prod) ;;
       *) printf 'BUILDHOUND_DB_ROLE must be db or db-prod\n' >&2; exit 1 ;;

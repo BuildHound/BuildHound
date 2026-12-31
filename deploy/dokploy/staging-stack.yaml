@@ -79,7 +79,7 @@ services:
       replicas: 1
       placement:
         constraints:
-          - node.labels.role == db
+          - node.labels.role == ${BUILDHOUND_DB_ROLE:-db}
           - node.id == ${BUILDHOUND_DB_NODE_ID}
       update_config: {order: stop-first, failure_action: pause}
       resources:
@@ -115,7 +115,7 @@ services:
       replicas: 1
       placement:
         constraints:
-          - node.labels.role == db
+          - node.labels.role == ${BUILDHOUND_DB_ROLE:-db}
           - node.id == ${BUILDHOUND_DB_NODE_ID}
       update_config: {order: stop-first, failure_action: pause}
       resources:
