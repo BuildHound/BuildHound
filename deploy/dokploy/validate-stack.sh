@@ -90,10 +90,13 @@ case "$file" in
       "$(grep -oE '^ +BUILDHOUND_SITE_[A-Z_]+:' "$rendered" | tr -d ' ' | sort)"
     ;;
   *)
+    # Staging keeps its database on role=db; only production can choose another role.
+    db_role=db
+    if [ "$BUILDHOUND_APP_ROLE" = prod ]; then db_role=${BUILDHOUND_DB_ROLE:-db}; fi
     grep -q 'internal: true' "$rendered"
     test "$(grep -c 'type: tmpfs' "$rendered")" -eq 2
     test "$(grep -c 'target: /tmp' "$rendered")" -eq 2
-    test "$(grep -c 'node.labels.role == db' "$rendered")" -eq 2
+    test "$(grep -c "node.labels.role == $db_role\$" "$rendered")" -eq 2
     test "$(grep -c "node.id == $BUILDHOUND_DB_NODE_ID" "$rendered")" -eq 2
     test "$(grep -c "node.labels.role == $BUILDHOUND_APP_ROLE" "$rendered")" -eq 1
     if grep -q 'node.labels.buildhound.traefik' "$rendered"; then exit 1; fi
@@ -105,9 +108,9 @@ case "$file" in
       END { exit(role_found ? 0 : 1) }
     ' "$rendered"
     for service in backup db; do
-      awk -v service="$service" -v node_id="$BUILDHOUND_DB_NODE_ID" '
+      awk -v service="$service" -v node_id="$BUILDHOUND_DB_NODE_ID" -v db_role="$db_role" '
         /^  [[:alnum:]_-]+:$/ { in_service = ($1 == service ":") }
-        in_service && $1 == "-" && $2 == "node.labels.role" && $3 == "==" && $4 == "db" {
+        in_service && $1 == "-" && $2 == "node.labels.role" && $3 == "==" && $4 == db_role {
           role_found = 1
         }
         in_service && $1 == "-" && $2 == "node.id" && $3 == "==" && $4 == node_id {
