@@ -21,6 +21,17 @@ docker compose -f deploy/compose.yaml up --build
 port 8080, build its OCI image using the repository as context, or run it with TimescaleDB.
 See [self-hosting](self-hosting.md) for configuration.
 
+On a machine with about 8 GB of memory, run only the functional classes your change
+affects, one class per invocation
+(`./gradlew :buildhound-gradle-plugin:functionalTest --tests '*.<Class>'`), and leave the
+full suite to CI. Every TestKit build can start a Gradle daemon, and
+`CiEnvironmentBreadthFunctionalTest` starts a fresh one for each test. Seen on 2026-12-25
+and 2026-12-26 on 4 cores with 7.8 GB: a full build ran past two hours, all classes one
+at a time took about 21 minutes, and that class alone filled the swap when other work ran
+beside it. Keep `buildhound.test.maxParallelForks` at its default of 1 there, and keep
+benchmark Gradle user homes out of a temp directory that lives in memory. Classes tagged
+`isolated-projects` run only in `isolatedProjectsTest`.
+
 Three Java versions can appear in the same build. Check the launcher and daemon in
 `./gradlew --version` and the compiler selection in `--info` output.
 
